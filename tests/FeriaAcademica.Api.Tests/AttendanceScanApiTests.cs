@@ -67,14 +67,13 @@ public class AttendanceScanApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_super_admin_cannot_scan_their_own_QR_either()
+    public async Task The_super_admin_cannot_register_as_an_attendee_so_they_get_no_QR()
     {
         var admin = await _api.LoginAsync(ApiFactory.AdminEmail);
-        var ownQr = await RegisterAsync(admin, Url("registrations"));
 
-        var result = await ScanAsync(admin, Url("attendance/scan"), ownQr);
+        var response = await admin.PostAsync(Url("registrations"), null);
 
-        Assert.Equal("Invalid", result.GetProperty("outcome").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]

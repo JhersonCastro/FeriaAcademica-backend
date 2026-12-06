@@ -9,7 +9,8 @@ using Mediator;
 namespace FeriaAcademica.Application.Features.Works.Commands.DecideReview;
 
 internal sealed class DecideReviewHandler(
-    IWorkRepository works, IParticipationRepository participations, INotificationRepository notifications, IUnitOfWork uow, IRealtimePublisher realtime)
+    IWorkRepository works, IParticipationRepository participations, IAcademicEventRepository events, INotificationRepository notifications, IUnitOfWork uow,
+    IRealtimePublisher realtime)
     : ICommandHandler<DecideReviewCommand, Unit>
 {
     public const string NotificationType = "WorkReviewed";
@@ -17,18 +18,19 @@ internal sealed class DecideReviewHandler(
     public async ValueTask<Unit> Handle(DecideReviewCommand c, CancellationToken ct)
     {
         // Nullable on purpose: a request without a decision must not fall back to the enum's default, which is Approved.
-        if (c.Decision is not { } decision || !Enum.IsDefined(decision)) throw new DomainException("The decision must be Approved, ApprovedWithChanges or Rejected.");
+        if (c.Decision is not { } decision || !Enum.IsDefined(decision)) throw new DomainException("The decision must be Approved, SendBack or Rejected.");
 
         var work = await works.GetAsync(c.WorkId, ct) ?? throw new DomainException("Work not found.");
         var now = DateTime.UtcNow;
-        work.Decide(c.ReviewerId, decision, c.Feedback?.Trim(), now);
+        var participation = await participations.GetAsync(work.ParticipationId, ct) ?? throw new DomainException("Participation not found.");
+        var academicEvent = await events.GetAsync(participation.EventId, ct) ?? throw new DomainException("Event not found.");
+        work.Decide(c.ReviewerId, decision, c.Feedback?.Trim(), now, academicEvent.SubmissionDeadline);
 
         // The message follows the resulting status, so a closure by the rejection limit is reported as a rejection.
-        var participation = await participations.GetAsync(work.ParticipationId, ct) ?? throw new DomainException("Participation not found.");
         var outcome = work.Status switch
         {
             WorkStatus.Admitted => "was approved",
-            WorkStatus.Draft => "was approved with changes: apply the feedback and submit it again",
+            WorkStatus.Draft => "was sent back for correction: apply the feedback and submit it again",
             _ => "was rejected",
         };
         var notification = Notification.Create(participation.UserId, participation.EventId, NotificationType, $"Your work \"{work.Title}\" {outcome}.", now);

@@ -62,7 +62,7 @@ public class ApprovedWorksApiTests : IAsyncLifetime
         (await _participant.PostAsync($"/api/works/{workId}/final-version", form)).EnsureSuccessStatusCode();
 
         var after = (await GetListAsync(_professor, "/api/reviews/approved")).Single();
-        Assert.True(after.GetProperty("artifacts").EnumerateArray().Single().GetProperty("isFinal").GetBoolean());
+        Assert.Single(after.GetProperty("artifacts").EnumerateArray(), a => a.GetProperty("isFinal").GetBoolean());
     }
 
     [Fact]

@@ -278,8 +278,8 @@ internal sealed class WorkReadModel(AppDbContext db) : IWorkReadModel
                         .Where(s => s.EventId == e.Id && s.Type == StageType.Reception && s.Status != StageStatus.Disabled)
                         .Select(s => s.EndDate).FirstOrDefault(),
                     x.Closure, x.ClosureReason, x.ClosedAt,
-                    Artifacts = x.Artifacts.OrderBy(a => a.Type).ThenByDescending(a => a.Version)
-                        .Select(a => new { a.Id, a.Type, a.Version, a.FileUrl, a.LinkUrl, a.UploadedAt, a.IsFinal, a.FileName, a.SizeBytes }).ToList(),
+                    Artifacts = x.Artifacts.OrderBy(a => a.Attempt).ThenBy(a => a.Type).ThenBy(a => a.Version)
+                        .Select(a => new { a.Id, a.Type, a.Version, a.Attempt, a.FileUrl, a.LinkUrl, a.UploadedAt, a.IsFinal, a.FileName, a.SizeBytes }).ToList(),
                     Reviews = x.ReviewQueue.Where(q => q.Result != null).OrderBy(q => q.Attempt)
                         .Select(q => new { q.Attempt, q.Result, q.Observations, q.ResolvedAt }).ToList(),
                 })
@@ -287,7 +287,7 @@ internal sealed class WorkReadModel(AppDbContext db) : IWorkReadModel
 
         return w is null ? null : new WorkDto(w.Id, w.ParticipationId, w.EventId, w.EventName, w.ProfessorId, w.Title, w.Summary, w.Status.ToString(),
             w.CurrentAttempt, w.RejectionCount, w.MaxRejections, w.SubmittedAt, w.SubmissionDeadline, w.Closure?.ToString(), w.ClosureReason, w.ClosedAt,
-            w.Artifacts.Select(a => new WorkArtifactDto(a.Id, a.Type.ToString(), a.Version, a.FileUrl, a.LinkUrl, a.UploadedAt, a.IsFinal, a.FileName, a.SizeBytes)).ToList(),
+            w.Artifacts.Select(a => new WorkArtifactDto(a.Id, a.Type.ToString(), a.Version, a.Attempt, a.FileUrl, a.LinkUrl, a.UploadedAt, a.IsFinal, a.FileName, a.SizeBytes)).ToList(),
             w.Reviews.Select(r => new WorkReviewDto(r.Attempt, r.Result!.Value.ToString(), r.Observations, r.ResolvedAt)).ToList());
     }
 }
@@ -344,15 +344,19 @@ internal sealed class AssignedWorkReadModel(AppDbContext db) : IAssignedWorkRead
                     w.Id, EventId = e.Id, EventName = e.Name, w.Title, w.Summary, w.Status, w.CurrentAttempt, w.RejectionCount, w.MaxRejections, w.SubmittedAt,
                     EnqueuedAt = w.ReviewQueue.Where(q => q.Attempt == w.CurrentAttempt).Select(q => (DateTime?)q.EnqueuedAt).FirstOrDefault(),
                     DecidedAt = w.ReviewQueue.Where(q => q.ResolvedAt != null).OrderByDescending(q => q.Attempt).Select(q => q.ResolvedAt).FirstOrDefault(),
-                    Artifacts = w.Artifacts.Select(a => new ArtifactDto(a.Id, a.Type.ToString(), a.Version, a.FileUrl, a.LinkUrl, a.UploadedAt, a.FileName, a.SizeBytes, a.IsFinal)).ToList(),
+                    Artifacts = w.Artifacts.Select(a => new ArtifactDto(a.Id, a.Type.ToString(), a.Version, a.Attempt, a.FileUrl, a.LinkUrl, a.UploadedAt, a.FileName, a.SizeBytes, a.IsFinal)).ToList(),
                 })
             .ToListAsync(ct);
 
-        // Only the latest version of each artifact type is shown.
+        var now = DateTime.UtcNow;
+        var eventIds = rows.Select(r => r.EventId).Distinct().ToList();
+        var deadlines = await db.EventStages.AsNoTracking()
+            .Where(s => eventIds.Contains(s.EventId) && s.Type == StageType.Reception && s.Status != StageStatus.Disabled)
+            .ToDictionaryAsync(s => s.EventId, s => s.EndDate, ct);
         return rows.Select(r => (
             new AssignedWorkDto(r.Id, r.EventId, r.EventName, r.Title, r.Summary, r.Status.ToString(),
-                r.CurrentAttempt, r.RejectionCount, r.MaxRejections, r.EnqueuedAt,
-                r.Artifacts.GroupBy(a => a.Type).Select(g => g.MaxBy(a => a.Version)!).OrderBy(a => a.Type).ToList()),
+                r.CurrentAttempt, r.RejectionCount, r.MaxRejections, r.EnqueuedAt, Work.CanSendBack(now, deadlines.GetValueOrDefault(r.EventId)),
+                r.Artifacts.Where(a => a.Attempt == r.CurrentAttempt || a.IsFinal).OrderBy(a => a.Type).ThenBy(a => a.Version).ToList()),
             r.DecidedAt, r.SubmittedAt)).ToList();
     }
 }
@@ -445,7 +449,7 @@ internal sealed class EventStageReadModel(AppDbContext db) : IEventStageReadMode
         var stages = await db.EventStages.AsNoTracking().Where(s => s.EventId == eventId && s.Status != StageStatus.Disabled).ToListAsync(ct);
         // Sorted here: the type is stored as text, so the database would sort it alphabetically instead of in stage order.
         return stages.OrderBy(s => s.StartDate ?? DateTime.MaxValue).ThenBy(s => s.Type)
-            .Select(s => new EventStageDto(s.Type.ToString(), s.Order, s.StatusAt(now).ToString(), s.StartDate, s.EndDate)).ToList();
+            .Select(s => new EventStageDto(s.Type.ToString(), s.Order, s.StatusAt(now).ToString(), s.StartDate, s.EndDate, s.IsRequired)).ToList();
     }
 }
 

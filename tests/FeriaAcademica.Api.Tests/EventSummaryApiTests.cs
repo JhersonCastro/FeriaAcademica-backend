@@ -32,7 +32,7 @@ public class EventSummaryApiTests : IAsyncLifetime
         await AddWork((w, now) => w.Admit(_professorId, now));
         await AddWork((w, now) => w.Admit(_professorId, now));
         await AddWork((w, now) => w.RejectDefinitively(_professorId, "Fuera de alcance.", now));
-        await AddWork((w, now) => w.Reject(_professorId, "Falta la metodología.", now));
+        await AddWork((w, now) => w.SendBack(_professorId, "Falta la metodología.", now));
         await AddWork();
 
         var summary = await (await _admin.GetAsync(Url)).JsonAsync();

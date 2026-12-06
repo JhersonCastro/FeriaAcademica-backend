@@ -32,7 +32,7 @@ public class WorkTests
     /// <summary>Takes a work through reject/resubmit cycles; leaves it in review after the last resubmission, or closed by attempts.</summary>
     private static void RejectOnce(Work work)
     {
-        work.Reject(Professor, "Needs a clearer objective.", T0.AddMinutes(3));
+        work.SendBack(Professor, "Needs a clearer objective.", T0.AddMinutes(3));
         if (work.Status != WorkStatus.Draft) return;
         work.Submit(Author, T0.AddMinutes(4));
         work.StartReview(Professor, T0.AddMinutes(5));
@@ -108,7 +108,7 @@ public class WorkTests
     public void Resubmit_after_a_rejection_past_the_deadline_is_rejected()
     {
         var work = NewInReview();
-        work.Reject(Professor, "Needs a clearer objective.", T0.AddMinutes(3));
+        work.SendBack(Professor, "Needs a clearer objective.", T0.AddMinutes(3));
 
         var ex = Assert.Throws<DomainException>(() => work.Submit(Author, T0.AddDays(2), deadline: T0.AddDays(1)));
         Assert.Contains("call is closed", ex.Message);
@@ -121,7 +121,7 @@ public class WorkTests
     public void Reject_requires_observations()
     {
         var work = NewInReview();
-        Assert.Throws<DomainException>(() => work.Reject(Professor, "  ", T0));
+        Assert.Throws<DomainException>(() => work.SendBack(Professor, "  ", T0));
         Assert.Equal(WorkStatus.InReview, work.Status);
         Assert.Equal(0, work.RejectionCount);
     }
@@ -131,7 +131,7 @@ public class WorkTests
     {
         var work = NewInReview();
 
-        work.Reject(Professor, "Needs a clearer objective.", T0.AddMinutes(3));
+        work.SendBack(Professor, "Needs a clearer objective.", T0.AddMinutes(3));
 
         Assert.Equal(WorkStatus.Draft, work.Status);
         Assert.Equal(1, work.RejectionCount);
@@ -294,7 +294,7 @@ public class WorkTests
     {
         var work = NewSubmitted();
         Assert.Throws<DomainException>(() => work.Admit(Professor, T0));
-        Assert.Throws<DomainException>(() => work.Reject(Professor, "No.", T0));
+        Assert.Throws<DomainException>(() => work.SendBack(Professor, "No.", T0));
         Assert.Throws<DomainException>(() => work.RejectDefinitively(Professor, "No.", T0));
     }
 
@@ -304,7 +304,7 @@ public class WorkTests
         var work = NewInReview();
         var other = Guid.NewGuid();
         Assert.Throws<DomainException>(() => work.Admit(other, T0));
-        Assert.Throws<DomainException>(() => work.Reject(other, "No.", T0));
+        Assert.Throws<DomainException>(() => work.SendBack(other, "No.", T0));
         Assert.Throws<DomainException>(() => work.RejectDefinitively(other, "No.", T0));
     }
 

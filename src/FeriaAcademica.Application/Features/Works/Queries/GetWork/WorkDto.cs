@@ -6,8 +6,8 @@ public sealed record WorkDto(
     string? Closure, string? ClosureReason, DateTime? ClosedAt,
     IReadOnlyList<WorkArtifactDto> Artifacts, IReadOnlyList<WorkReviewDto> Reviews);
 
-/// <summary>Every version is listed; the highest version of each type is the current one.</summary>
-public sealed record WorkArtifactDto(Guid Id, string Type, int Version, string? FileUrl, string? LinkUrl, DateTime UploadedAt, bool IsFinal, string? FileName, long? SizeBytes);
+/// <summary>Every artifact of every attempt is listed; the ones of <c>CurrentAttempt</c> are the ones being edited, the rest are history.</summary>
+public sealed record WorkArtifactDto(Guid Id, string Type, int Version, int Attempt, string? FileUrl, string? LinkUrl, DateTime UploadedAt, bool IsFinal, string? FileName, long? SizeBytes);
 
 /// <summary>The reviewer's decision and feedback on one attempt.</summary>
 public sealed record WorkReviewDto(int Attempt, string Result, string? Observations, DateTime? ResolvedAt);

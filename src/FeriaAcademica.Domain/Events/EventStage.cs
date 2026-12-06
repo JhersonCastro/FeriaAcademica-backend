@@ -2,7 +2,7 @@ using FeriaAcademica.Domain.Common;
 
 namespace FeriaAcademica.Domain.Events;
 
-public enum StageType { Configuration, Call, Nomination, Reception, Admission, Registration, Evaluation, Results, Publication }
+public enum StageType { Configuration, Call, Nomination, Reception, Admission, Registration, Event, Evaluation, Results, Publication }
 /// <summary>A stage is Disabled when the event does not use it; otherwise it is Scheduled, Open or Closed (see <see cref="EventStage.StatusAt"/>).</summary>
 public enum StageStatus { Disabled, Scheduled, Open, Closed }
 
@@ -15,8 +15,11 @@ public sealed class EventStage : Entity
     public DateTime? StartDate { get; private set; }
     public DateTime? EndDate { get; private set; }
 
-    /// <summary>Position of the stage in a fair's natural sequence, from 1 (Configuration) to 9 (Publication), whatever its dates.</summary>
+    /// <summary>Position of the stage in a fair's natural sequence, from 1 (Configuration) to 10 (Publication), whatever its dates.</summary>
     public int Order => (int)Type + 1;
+
+    /// <summary>Required stages are the minimum of a fair; Call, Nomination and Registration are optional. Fixed by the type, so nothing is stored.</summary>
+    public bool IsRequired => Type is not (StageType.Call or StageType.Nomination or StageType.Registration);
 
     private EventStage() { } // EF Core
 

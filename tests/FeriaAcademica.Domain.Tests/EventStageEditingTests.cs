@@ -87,6 +87,6 @@ public class EventStageEditingTests
 
         Assert.Equal(1, academicEvent.AddStage(StageType.Configuration, active: true).Order);
         Assert.Equal(4, academicEvent.AddStage(StageType.Reception, active: true).Order);
-        Assert.Equal(9, academicEvent.AddStage(StageType.Publication, active: true).Order);
+        Assert.Equal(10, academicEvent.AddStage(StageType.Publication, active: true).Order);
     }
 }

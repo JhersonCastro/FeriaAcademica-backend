@@ -21,8 +21,10 @@ public class AttendanceController(IMediator mediator) : ControllerBase
 
     /// <summary>Registers the signed-in user and returns the QR content to draw. Calling it again returns the same QR.</summary>
     [HttpPost("registrations")]
-    public async Task<RegistrationDto> Register(Guid eventId, CancellationToken ct) =>
-        await mediator.Send(new RegisterForEventCommand(eventId, User.UserId()), ct);
+    public async Task<IActionResult> Register(Guid eventId, CancellationToken ct) =>
+        User.IsSuperAdmin()
+            ? StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails { Title = "Forbidden", Detail = "A super admin cannot register as an attendee or get an attendance QR.", Status = 403 })
+            : Ok(await mediator.Send(new RegisterForEventCommand(eventId, User.UserId()), ct));
 
     /// <summary>Everyone registered for the event, with their status and when they entered. Super admin, coordinators and teachers of the event only.</summary>
     [HttpGet("registrations")]
