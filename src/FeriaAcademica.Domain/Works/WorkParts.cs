@@ -5,9 +5,9 @@ namespace FeriaAcademica.Domain.Works;
 public enum ArtifactType { Document, Poster, Presentation, Video, Code, Other }
 public enum QueueStatus { Pending, InReview, Resolved, Withdrawn }
 /// <summary>How a review attempt of a work was resolved.</summary>
-public enum ReviewResult { Admitted, Rejected, DefinitiveRejection }
-/// <summary>What a reviewer can decide about a work: approve it, approve it with changes or reject it.</summary>
-public enum ReviewDecision { Approved, ApprovedWithChanges, Rejected }
+public enum ReviewResult { Admitted, SentBack, DefinitiveRejection }
+/// <summary>What a reviewer can decide about a work: approve it, send it back for correction or reject it.</summary>
+public enum ReviewDecision { Approved, SendBack, Rejected }
 
 /// <summary>A file or a link attached to a work; every upload is a new version and the earlier ones are kept.</summary>
 public sealed class Artifact : Entity
@@ -18,17 +18,18 @@ public sealed class Artifact : Entity
     public string? FileUrl { get; private set; }
     public string? LinkUrl { get; private set; }
     public DateTime UploadedAt { get; private set; }
+    public int Attempt { get; private set; }   // the work's attempt the artifact belongs to; earlier attempts are a read-only history
     public bool IsFinal { get; private set; }   // the definitive version delivered once the work is approved
     public string? FileName { get; private set; }   // original name of an uploaded file; null for links and files uploaded before it was kept
     public long? SizeBytes { get; private set; }
 
     private Artifact() { } // EF Core
 
-    internal Artifact(Guid workId, ArtifactType type, int version, string? fileUrl, string? linkUrl, DateTime uploadedAt, bool isFinal = false, string? fileName = null, long? sizeBytes = null)
+    internal Artifact(Guid workId, ArtifactType type, int version, int attempt, string? fileUrl, string? linkUrl, DateTime uploadedAt, bool isFinal = false, string? fileName = null, long? sizeBytes = null)
     {
         if (string.IsNullOrWhiteSpace(fileUrl) == string.IsNullOrWhiteSpace(linkUrl))
             throw new DomainException("An artifact needs exactly one of a file or a link.");
-        WorkId = workId; Type = type; Version = version; FileUrl = fileUrl; LinkUrl = linkUrl; UploadedAt = uploadedAt; IsFinal = isFinal;
+        WorkId = workId; Type = type; Version = version; Attempt = attempt; FileUrl = fileUrl; LinkUrl = linkUrl; UploadedAt = uploadedAt; IsFinal = isFinal;
         FileName = CleanFileName(fileName); SizeBytes = sizeBytes;
     }
 

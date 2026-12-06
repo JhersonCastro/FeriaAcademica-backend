@@ -31,6 +31,8 @@ public sealed class Work : Entity
     public IReadOnlyCollection<WorkHistoryEntry> History => _history;
     public IReadOnlyCollection<ReviewQueueItem> ReviewQueue => _reviewQueue;
 
+    public const int MaxArtifactsPerAttempt = 5;
+
     private Work() { } // EF Core
 
     /// <param name="deadline">End of the event's reception stage; no new works can be created after it.</param>
@@ -62,7 +64,9 @@ public sealed class Work : Entity
         if (Status != WorkStatus.Draft) throw new DomainException("A work can only be edited while it is a draft.");
         EnsureBeforeDeadline(now, deadline);
         if (!string.IsNullOrWhiteSpace(linkUrl)) ArtifactLinkRules.Validate(linkUrl);
-        var artifact = new Artifact(Id, type, NextVersion(type), fileUrl, linkUrl, now, fileName: fileName, sizeBytes: sizeBytes);
+        if (_artifacts.Count(a => a.Attempt == CurrentAttempt && !a.IsFinal) >= MaxArtifactsPerAttempt)
+            throw new DomainException($"An attempt can have at most {MaxArtifactsPerAttempt} files or links.");
+        var artifact = new Artifact(Id, type, NextVersion(type), CurrentAttempt, fileUrl, linkUrl, now, fileName: fileName, sizeBytes: sizeBytes);
         _artifacts.Add(artifact);
         return artifact;
     }
@@ -83,7 +87,7 @@ public sealed class Work : Entity
         if (string.IsNullOrWhiteSpace(fileUrl)) throw new DomainException("The file is required.");
         ArtifactFileRules.Validate(fileName, sizeBytes);
 
-        var artifact = new Artifact(Id, ArtifactType.Document, NextVersion(ArtifactType.Document), fileUrl.Trim(), null, now, isFinal: true, fileName: fileName, sizeBytes: sizeBytes);
+        var artifact = new Artifact(Id, ArtifactType.Document, NextVersion(ArtifactType.Document), CurrentAttempt, fileUrl.Trim(), null, now, isFinal: true, fileName: fileName, sizeBytes: sizeBytes);
         _artifacts.Add(artifact);
         return artifact;
     }
@@ -134,8 +138,9 @@ public sealed class Work : Entity
         MoveTo(WorkStatus.InReview, reviewerId, now);
     }
 
-    /// <summary>Records the reviewer's decision: approved, approved with changes (back to draft to correct it) or rejected (closed).</summary>
-    public void Decide(Guid reviewerId, ReviewDecision decision, string? feedback, DateTime now)
+    /// <summary>Records the reviewer's decision: approved, sent back for correction (back to draft) or rejected (closed).</summary>
+    /// <param name="deadline">End of the reception stage: after it the work cannot be corrected, so it cannot be sent back either.</param>
+    public void Decide(Guid reviewerId, ReviewDecision decision, string? feedback, DateTime now, DateTime? deadline = null)
     {
         if (decision is not ReviewDecision.Approved && string.IsNullOrWhiteSpace(feedback))
             throw new DomainException("Feedback is required unless the work is approved.");
@@ -143,7 +148,7 @@ public sealed class Work : Entity
         switch (decision)
         {
             case ReviewDecision.Approved: Admit(reviewerId, now, feedback); break;
-            case ReviewDecision.ApprovedWithChanges: Reject(reviewerId, feedback!, now); break;
+            case ReviewDecision.SendBack: SendBack(reviewerId, feedback!, now, deadline); break;
             case ReviewDecision.Rejected: RejectDefinitively(reviewerId, feedback!, now); break;
             default: throw new DomainException($"Unknown review decision {decision}.");
         }
@@ -157,11 +162,15 @@ public sealed class Work : Entity
         MoveTo(WorkStatus.Admitted, reviewerId, now, observations);
     }
 
-    public void Reject(Guid reviewerId, string observations, DateTime now)
+    /// <summary>True while the author could still correct the work: the reception stage has not ended.</summary>
+    public static bool CanSendBack(DateTime now, DateTime? deadline) => deadline is null || now <= deadline;
+
+    public void SendBack(Guid reviewerId, string observations, DateTime now, DateTime? deadline = null)
     {
-        if (string.IsNullOrWhiteSpace(observations)) throw new DomainException("A rejection requires observations.");
+        if (string.IsNullOrWhiteSpace(observations)) throw new DomainException("Sending a work back requires observations.");
+        if (!CanSendBack(now, deadline)) throw new DomainException("The reception stage is over, so the work can no longer be sent back for correction: approve or reject it.");
         EnsureInReviewBy(reviewerId);
-        CurrentQueueItem()?.Resolve(ReviewResult.Rejected, observations, now);
+        CurrentQueueItem()?.Resolve(ReviewResult.SentBack, observations, now);
 
         RejectionCount++;
         if (RejectionCount >= MaxRejections) // rejection number N closes the work on its own

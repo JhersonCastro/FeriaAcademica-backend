@@ -70,6 +70,7 @@ public sealed class AcademicEvent : Entity
             throw new DomainException($"The stages of an event in state {Status} cannot be rescheduled.");
         var stage = _stages.FirstOrDefault(s => s.Type == type) ?? AddStage(type, active: true);   // scheduling a missing or removed stage adds it back
         stage.Schedule(startDate, endDate);
+        EnsureValidTimeline();
     }
 
     /// <summary>
@@ -85,6 +86,7 @@ public sealed class AcademicEvent : Entity
         if ((startDate ?? stage.StartDate) is not { } start || (endDate ?? stage.EndDate) is not { } end)
             throw new DomainException($"The {type} stage has no dates yet: give both the start and the end.");
         stage.Schedule(start, end);
+        EnsureValidTimeline();
     }
 
     /// <summary>
@@ -100,6 +102,43 @@ public sealed class AcademicEvent : Entity
         if (Status != EventStatus.Configuration && _stages.Count(s => s.Status != StageStatus.Disabled) == 1)
             throw new DomainException("A published event must keep at least one active stage.");
         stage.Disable();
+        EnsureValidTimeline();
+    }
+
+    /// <summary>Stages overlap, so several can be open at once; these are all the ones open at <paramref name="now"/>.</summary>
+    public IReadOnlyList<EventStage> ActiveStagesAt(DateTime now) => _stages.Where(s => s.StatusAt(now) == StageStatus.Open).ToList();
+
+    /// <summary>Attendees can register only if the event uses the (optional) Registration stage and, when it has dates, it has not ended.</summary>
+    public void EnsureRegistrationOpen(DateTime now)
+    {
+        var stage = _stages.FirstOrDefault(s => s.Type == StageType.Registration && s.Status != StageStatus.Disabled)
+            ?? throw new DomainException("This event does not have a Registration stage, so attendees cannot register.");
+        if (stage.EndDate is { } end && now >= end) throw new DomainException("The Registration stage is over.");
+    }
+
+    // A rule is checked only when both stages are in the timeline with dates, so optional stages that are off never block anything.
+    private void EnsureValidTimeline()
+    {
+        (DateTime Start, DateTime End)? Of(StageType t) =>
+            _stages.FirstOrDefault(s => s.Type == t && s.Status != StageStatus.Disabled) is { StartDate: { } a, EndDate: { } b } ? (a, b) : null;
+        void Rule(StageType x, StageType y, Func<(DateTime Start, DateTime End), (DateTime Start, DateTime End), bool> ok, string message)
+        {
+            if (Of(x) is { } a && Of(y) is { } b && !ok(a, b)) throw new DomainException(message);
+        }
+
+        Rule(StageType.Call, StageType.Configuration, (c, f) => c.Start >= f.Start, "Call.start must not be before Configuration.start.");
+        Rule(StageType.Call, StageType.Admission, (c, a) => c.End <= a.End, "Call.end must be on or before Admission.end.");
+        Rule(StageType.Nomination, StageType.Reception, (n, r) => n.Start.Date == r.Start.Date, "Nomination.start must be the same day as Reception.start.");
+        Rule(StageType.Nomination, StageType.Reception, (n, r) => n.End <= r.End, "Nomination.end must be on or before Reception.end.");
+        Rule(StageType.Admission, StageType.Reception, (a, r) => a.Start.Date == r.Start.Date, "Admission.start must be the same day as Reception.start.");
+        Rule(StageType.Admission, StageType.Reception, (a, r) => a.End > r.End, "Admission.end must be after Reception.end, so reviewers can read last-minute works.");
+        Rule(StageType.Admission, StageType.Event, (a, e) => a.End <= e.Start, "Admission.end must be on or before Event.start.");
+        Rule(StageType.Registration, StageType.Event, (r, e) => r.Start < e.Start, "Registration.start must be before Event.start.");
+        Rule(StageType.Registration, StageType.Event, (r, e) => r.End <= e.End, "Registration.end must be on or before Event.end.");
+        Rule(StageType.Evaluation, StageType.Event, (v, e) => v.Start.Date == e.Start.Date, "Evaluation.start must be the same day as Event.start.");
+        Rule(StageType.Evaluation, StageType.Event, (v, e) => v.End <= e.End, "Evaluation.end must be on or before Event.end.");
+        Rule(StageType.Results, StageType.Evaluation, (r, v) => r.Start >= v.End, "Results.start must be on or after Evaluation.end.");
+        Rule(StageType.Publication, StageType.Results, (p, r) => p.Start >= r.End, "Publication.start must be on or after Results.end.");
     }
 
     /// <summary>Changes the seats; it cannot go below the people already registered. Null removes the limit.</summary>

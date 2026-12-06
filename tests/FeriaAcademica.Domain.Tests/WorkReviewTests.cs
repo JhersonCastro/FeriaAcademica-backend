@@ -46,25 +46,25 @@ public class WorkReviewTests
     }
 
     [Fact]
-    public void ApprovedWithChanges_returns_the_work_to_Draft_with_the_feedback()
+    public void SendBack_returns_the_work_to_Draft_with_the_feedback()
     {
         var work = NewInReview();
 
-        work.Decide(Professor, ReviewDecision.ApprovedWithChanges, "Add the methodology.", T0.AddMinutes(3));
+        work.Decide(Professor, ReviewDecision.SendBack, "Add the methodology.", T0.AddMinutes(3));
 
         Assert.Equal(WorkStatus.Draft, work.Status);
         Assert.Equal(1, work.RejectionCount);
         var item = Assert.Single(work.ReviewQueue);
-        Assert.Equal(ReviewResult.Rejected, item.Result);
+        Assert.Equal(ReviewResult.SentBack, item.Result);
         Assert.Equal("Add the methodology.", item.Observations);
     }
 
     [Fact]
-    public void ApprovedWithChanges_at_the_rejection_limit_closes_the_work()
+    public void SendBack_at_the_rejection_limit_closes_the_work()
     {
         var work = NewInReview(maxRejections: 1);
 
-        work.Decide(Professor, ReviewDecision.ApprovedWithChanges, "Add the methodology.", T0.AddMinutes(3));
+        work.Decide(Professor, ReviewDecision.SendBack, "Add the methodology.", T0.AddMinutes(3));
 
         Assert.Equal(WorkStatus.RejectedDefinitively, work.Status);
         Assert.Equal(ClosureType.ByAttempts, work.Closure);
@@ -83,7 +83,7 @@ public class WorkReviewTests
     }
 
     [Theory]
-    [InlineData(ReviewDecision.ApprovedWithChanges)]
+    [InlineData(ReviewDecision.SendBack)]
     [InlineData(ReviewDecision.Rejected)]
     public void A_decision_other_than_Approved_requires_feedback(ReviewDecision decision)
     {

@@ -21,6 +21,7 @@ internal sealed class RegisterForEventHandler(IAcademicEventRepository events, I
         var registration = await registrations.GetAsync(academicEvent.Id, c.UserId, ct);
         if (registration is null)
         {
+            academicEvent.EnsureRegistrationOpen(DateTime.UtcNow);
             academicEvent.EnsureHasRoom(await registrations.CountActiveAsync(academicEvent.Id, ct));
 
             // 256 random bits: the QR cannot be guessed or derived from the person or the event.

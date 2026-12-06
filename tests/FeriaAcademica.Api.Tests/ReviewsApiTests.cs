@@ -102,7 +102,7 @@ public class ReviewsApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_queue_shows_the_event_and_only_the_latest_version_of_each_artifact()
+    public async Task The_queue_shows_the_event_and_every_artifact_of_the_attempt_under_review()
     {
         var workId = await CreateSubmittedWorkAsync();
 
@@ -112,9 +112,11 @@ public class ReviewsApiTests : IAsyncLifetime
         Assert.Equal(_eventId, work.GetProperty("eventId").GetGuid());
         Assert.Equal("Feria 2026", work.GetProperty("eventName").GetString());
         Assert.Equal("Seguidor solar", work.GetProperty("title").GetString());
-        var artifact = Assert.Single(work.GetProperty("artifacts").EnumerateArray());
-        Assert.Equal(2, artifact.GetProperty("version").GetInt32());
-        Assert.Equal("https://files.test/v2.pdf", artifact.GetProperty("fileUrl").GetString());
+        var artifacts = work.GetProperty("artifacts").EnumerateArray().ToList();
+        Assert.Equal(2, artifacts.Count);   // the files stack inside the attempt
+        Assert.Equal(["https://files.test/v1.pdf", "https://files.test/v2.pdf"], artifacts.Select(a => a.GetProperty("fileUrl").GetString()));
+        Assert.All(artifacts, a => Assert.Equal(1, a.GetProperty("attempt").GetInt32()));
+        Assert.True(work.GetProperty("canSendBack").GetBoolean());
     }
 
     [Fact]
@@ -193,7 +195,7 @@ public class ReviewsApiTests : IAsyncLifetime
 
     [Theory]
     [InlineData("Approved", null, "Admitted", "was approved.")]
-    [InlineData("ApprovedWithChanges", "Corrige la metodología", "Draft", "was approved with changes: apply the feedback and submit it again.")]
+    [InlineData("SendBack", "Corrige la metodología", "Draft", "was sent back for correction: apply the feedback and submit it again.")]
     [InlineData("Rejected", "No cumple las bases", "RejectedDefinitively", "was rejected.")]
     public async Task The_decision_changes_the_work_and_notifies_the_participant(string decision, string? feedback, string expectedStatus, string expectedOutcome)
     {
@@ -213,7 +215,7 @@ public class ReviewsApiTests : IAsyncLifetime
 
     [Theory]
     [InlineData("Approved", "Admitted")]
-    [InlineData("ApprovedWithChanges", "Rejected")]
+    [InlineData("SendBack", "SentBack")]
     [InlineData("Rejected", "DefinitiveRejection")]
     public async Task The_participant_reads_the_feedback_of_the_decision_on_the_work(string decision, string expectedResult)
     {
@@ -227,8 +229,8 @@ public class ReviewsApiTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("ApprovedWithChanges", null)]
-    [InlineData("ApprovedWithChanges", "   ")]
+    [InlineData("SendBack", null)]
+    [InlineData("SendBack", "   ")]
     [InlineData("Rejected", null)]
     [InlineData("Rejected", "   ")]
     public async Task Feedback_is_required_unless_the_work_is_approved(string decision, string? feedback)
@@ -316,7 +318,7 @@ public class ReviewsApiTests : IAsyncLifetime
     {
         var workId = await CreateWorkInReviewAsync();
 
-        (await DecideAsync(_professor, workId, "ApprovedWithChanges", "Corrige la metodología")).EnsureSuccessStatusCode();
+        (await DecideAsync(_professor, workId, "SendBack", "Corrige la metodología")).EnsureSuccessStatusCode();
 
         Assert.Empty(await AssignedAsync(_professor));
         Assert.Equal(1, (await WorkAsync(workId)).GetProperty("rejectionCount").GetInt32());
@@ -346,7 +348,7 @@ public class ReviewsApiTests : IAsyncLifetime
     {
         var workId = await CreateWorkInReviewAsync(maxRejections: 1);
 
-        var response = await DecideAsync(_professor, workId, "ApprovedWithChanges", "Faltan las conclusiones");
+        var response = await DecideAsync(_professor, workId, "SendBack", "Faltan las conclusiones");
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         var work = await WorkAsync(workId);
@@ -361,7 +363,7 @@ public class ReviewsApiTests : IAsyncLifetime
     {
         var workId = await CreateWorkInReviewAsync(maxRejections: 2);
 
-        (await DecideAsync(_professor, workId, "ApprovedWithChanges", "Primera corrección")).EnsureSuccessStatusCode();
+        (await DecideAsync(_professor, workId, "SendBack", "Primera corrección")).EnsureSuccessStatusCode();
         var draft = await WorkAsync(workId);
         Assert.Equal("Draft", draft.GetProperty("status").GetString());
         Assert.Equal(2, draft.GetProperty("currentAttempt").GetInt32());
@@ -370,7 +372,7 @@ public class ReviewsApiTests : IAsyncLifetime
         (await _participant.PostAsync($"/api/works/{workId}/submit", null)).EnsureSuccessStatusCode();
         Assert.Equal(2, Assert.Single(await AssignedAsync(_professor)).GetProperty("currentAttempt").GetInt32());
         (await StartAsync(_professor, workId)).EnsureSuccessStatusCode();
-        (await DecideAsync(_professor, workId, "ApprovedWithChanges", "Segunda corrección")).EnsureSuccessStatusCode();
+        (await DecideAsync(_professor, workId, "SendBack", "Segunda corrección")).EnsureSuccessStatusCode();
 
         var closed = await WorkAsync(workId);
         Assert.Equal("RejectedDefinitively", closed.GetProperty("status").GetString());
@@ -383,14 +385,28 @@ public class ReviewsApiTests : IAsyncLifetime
         var notifications = await NotificationsAsync(_participant);
         Assert.Equal(2, notifications.Length);
         Assert.EndsWith("was rejected.", notifications[0].GetProperty("message").GetString());
-        Assert.Contains("approved with changes", notifications[1].GetProperty("message").GetString());
+        Assert.Contains("sent back for correction", notifications[1].GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task The_professor_is_notified_when_the_work_is_submitted_and_again_when_a_correction_arrives()
+    {
+        var workId = await CreateWorkInReviewAsync(maxRejections: 3);
+        (await DecideAsync(_professor, workId, "SendBack", "Corrige")).EnsureSuccessStatusCode();
+
+        (await _participant.PostAsync($"/api/works/{workId}/submit", null)).EnsureSuccessStatusCode();
+
+        var notices = (await NotificationsAsync(_professor)).Where(n => n.GetProperty("type").GetString() == "WorkSubmitted").ToArray();
+        Assert.Single(notices);   // the helper submits straight in the database; only the corrected version goes through the API
+        Assert.Contains("corrected version", notices[0].GetProperty("message").GetString());
+        Assert.DoesNotContain(await NotificationsAsync(_participant), n => n.GetProperty("type").GetString() == "WorkSubmitted");
     }
 
     [Fact]
     public async Task A_closed_work_cannot_be_submitted_again()
     {
         var workId = await CreateWorkInReviewAsync(maxRejections: 1);
-        (await DecideAsync(_professor, workId, "ApprovedWithChanges", "Faltan las conclusiones")).EnsureSuccessStatusCode();
+        (await DecideAsync(_professor, workId, "SendBack", "Faltan las conclusiones")).EnsureSuccessStatusCode();
 
         var response = await _participant.PostAsync($"/api/works/{workId}/submit", null);
 
@@ -403,7 +419,7 @@ public class ReviewsApiTests : IAsyncLifetime
     private async Task<JsonElement[]> TwoNotificationsAsync()
     {
         var workId = await CreateWorkInReviewAsync();
-        (await DecideAsync(_professor, workId, "ApprovedWithChanges", "Corrige la metodología")).EnsureSuccessStatusCode();
+        (await DecideAsync(_professor, workId, "SendBack", "Corrige la metodología")).EnsureSuccessStatusCode();
         (await _participant.PostAsync($"/api/works/{workId}/submit", null)).EnsureSuccessStatusCode();
         (await StartAsync(_professor, workId)).EnsureSuccessStatusCode();
         (await DecideAsync(_professor, workId, "Approved")).EnsureSuccessStatusCode();
@@ -417,7 +433,7 @@ public class ReviewsApiTests : IAsyncLifetime
 
         Assert.Equal(2, notifications.Length);
         Assert.EndsWith("was approved.", notifications[0].GetProperty("message").GetString());
-        Assert.Contains("approved with changes", notifications[1].GetProperty("message").GetString());
+        Assert.Contains("sent back for correction", notifications[1].GetProperty("message").GetString());
         Assert.Empty(await NotificationsAsync(_stranger));
     }
 
