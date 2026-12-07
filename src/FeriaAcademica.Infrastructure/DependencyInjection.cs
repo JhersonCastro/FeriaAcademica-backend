@@ -61,6 +61,7 @@ public static class DependencyInjection
         s.AddScoped<IInstitutionRepository, InstitutionRepository>();
         s.AddScoped<IInstitutionReadModel, InstitutionReadModel>();
         s.AddScoped<IRoleAssignmentRepository, RoleAssignmentRepository>();
+        s.AddScoped<Application.Features.Events.Queries.ListEventRoles.IEventRoleReadModel, EventRoleReadModel>();
         s.AddScoped<IInvitationRepository, InvitationRepository>();
         s.AddScoped<IInvitationReadModel, InvitationReadModel>();
         s.AddScoped<UserReadModel>();

@@ -27,6 +27,15 @@ public sealed class RoleAssignment : Entity
         if (currentRoles.Contains(role)) throw new DomainException($"The user already has the {role} role in this event.");
         return Create(userId, eventId, role);
     }
+
+    /// <summary>Only teachers and jury can be taken out, and not once others depend on them: students and works to review, or scores given.</summary>
+    public void EnsureCanBeRemoved(bool isInUse)
+    {
+        if (Role is not (EventRole.Teacher or EventRole.Jury)) throw new DomainException("Only the Teacher and Jury roles can be removed.");
+        if (isInUse) throw new DomainException(Role == EventRole.Teacher
+            ? "This teacher has students or works to review and cannot be removed."
+            : "This jury member has already scored works and cannot be removed.");
+    }
 }
 
 /// <summary>An invitation to join an event with a role, sent by email; the token in its link identifies it.</summary>
