@@ -1,6 +1,7 @@
 using FeriaAcademica.Application.Abstractions;
 using FeriaAcademica.Domain.Events;
 using FeriaAcademica.Domain.Institutions;
+using FeriaAcademica.Domain.Tests;
 using FeriaAcademica.Domain.Registrations;
 using FeriaAcademica.Domain.Users;
 using FeriaAcademica.Domain.Works;
@@ -104,13 +105,13 @@ public class ApiFactory : WebApplicationFactory<Program>
         return 0;
     });
 
-    /// <summary>An event in the given state, with its institution.</summary>
-    public Task<Guid> CreateEventAsync(Guid createdBy, string name, bool closed) => Arrange(async (db, _) =>
+    /// <summary>An event in the given state, with its institution. Published events have the required stages scheduled; one that is not published stays in configuration with only a Registration stage.</summary>
+    public Task<Guid> CreateEventAsync(Guid createdBy, string name, bool closed, bool published = true) => Arrange(async (db, _) =>
     {
         var institution = Institution.Create("Universidad " + Guid.NewGuid().ToString("N"));
         var academicEvent = AcademicEvent.Create(institution.Id, name, createdBy);
         academicEvent.AddStage(StageType.Registration, active: true);
-        academicEvent.Publish();
+        if (published) academicEvent.WithRequiredStages(DateTime.UtcNow.AddDays(-1)).Publish();
         if (closed) academicEvent.Close();
         db.AddRange(institution, academicEvent);
         await db.SaveChangesAsync();

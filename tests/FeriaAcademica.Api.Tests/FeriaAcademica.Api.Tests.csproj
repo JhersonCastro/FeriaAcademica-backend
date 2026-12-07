@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FeriaAcademica.Api\FeriaAcademica.Api.csproj" />
+    <Compile Include="..\FeriaAcademica.Domain.Tests\TestEvents.cs" Link="TestEvents.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -13,7 +13,7 @@ public class RecognitionCertificateTests
     {
         var academicEvent = AcademicEvent.Create(Guid.NewGuid(), "Feria 2026", Guid.NewGuid());
         academicEvent.AddStage(StageType.Registration, active: true);
-        academicEvent.Publish();
+        academicEvent.WithRequiredStages(T0).Publish();
         if (closed) academicEvent.Close();
         return academicEvent;
     }

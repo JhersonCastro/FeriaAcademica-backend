@@ -74,7 +74,7 @@ public class EventStageEditingTests
     public void The_stages_of_a_closed_event_cannot_be_edited()
     {
         var academicEvent = NewEvent();
-        academicEvent.Publish();
+        academicEvent.WithRequiredStages(T0).Publish();
         academicEvent.Close();
 
         Assert.Throws<DomainException>(() => academicEvent.RescheduleStage(StageType.Reception, null, T0.AddDays(20)));

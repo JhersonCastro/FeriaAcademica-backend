@@ -19,7 +19,9 @@ public sealed class EventStage : Entity
     public int Order => (int)Type + 1;
 
     /// <summary>Required stages are the minimum of a fair; Call, Nomination and Registration are optional. Fixed by the type, so nothing is stored.</summary>
-    public bool IsRequired => Type is not (StageType.Call or StageType.Nomination or StageType.Registration);
+    public bool IsRequired => IsRequiredType(Type);
+
+    public static bool IsRequiredType(StageType type) => type is not (StageType.Call or StageType.Nomination or StageType.Registration);
 
     private EventStage() { } // EF Core
 
