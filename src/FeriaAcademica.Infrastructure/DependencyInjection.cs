@@ -1,3 +1,8 @@
+using FeriaAcademica.Domain.Audit;
+using FeriaAcademica.Application.Features.Notifications.Commands.NotifyClosingStages;
+using FeriaAcademica.Application.Features.Jury.Queries.ListJuryWorks;
+using FeriaAcademica.Application.Features.Events.Queries.GetEventDashboard;
+using FeriaAcademica.Application.Features.Audit.Queries.ListAuditLogs;
 using FeriaAcademica.Application.Abstractions;
 using FeriaAcademica.Application.Features.Auth;
 using FeriaAcademica.Application.Features.Attendance.Queries.GetAttendanceSummary;
@@ -84,6 +89,12 @@ public static class DependencyInjection
         s.AddScoped<IEvaluationRepository, EvaluationRepository>();
         s.AddScoped<IEvaluationReadModel, EvaluationReadModel>();
         s.AddSingleton<IPdfRenderer, PdfRenderer>();
+        s.AddScoped<IJuryScoreRepository, JuryScoreRepository>();
+        s.AddScoped<IJuryReadModel, JuryReadModel>();
+        s.AddScoped<IDashboardReadModel, DashboardReadModel>();
+        s.AddScoped<IAuditLogRepository, AuditLogRepository>();
+        s.AddScoped<IAuditReadModel, AuditReadModel>();
+        s.AddScoped<IStageReminderReadModel, StageReminderReadModel>();
 
         s.AddIdentityCore<ApplicationUser>(o =>
             {

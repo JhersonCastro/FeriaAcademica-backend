@@ -23,6 +23,7 @@ public sealed class RoleAssignment : Entity
     /// <summary>Roles belong to an event, not to the user: the same person can hold several roles, but each one only once per event.</summary>
     public static RoleAssignment Assign(Guid userId, Guid eventId, EventRole role, IReadOnlyCollection<EventRole> currentRoles)
     {
+        if (role == EventRole.Coordinator) throw new DomainException("Coordinator is a global role: it is not assigned per event.");
         if (currentRoles.Contains(role)) throw new DomainException($"The user already has the {role} role in this event.");
         return Create(userId, eventId, role);
     }

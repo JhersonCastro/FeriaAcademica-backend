@@ -47,6 +47,13 @@ internal sealed class UserAccounts(UserManager<ApplicationUser> users) : IUserAc
         Ensure(status == UserStatus.Inactive ? await users.UpdateSecurityStampAsync(user) : await users.UpdateAsync(user));
     }
 
+    public async Task SetCoordinatorAsync(Guid id, bool isCoordinator, CancellationToken ct)
+    {
+        var user = await Get(id);
+        user.IsCoordinator = isCoordinator;
+        Ensure(await users.UpdateSecurityStampAsync(user));
+    }
+
     public async Task<string> GeneratePasswordTokenAsync(Guid id, CancellationToken ct) =>
         await users.GeneratePasswordResetTokenAsync(await Get(id));
 

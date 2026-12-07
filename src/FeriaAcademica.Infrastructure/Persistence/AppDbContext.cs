@@ -1,3 +1,4 @@
+using FeriaAcademica.Domain.Audit;
 using FeriaAcademica.Application.Abstractions;
 using FeriaAcademica.Domain.Common;
 using FeriaAcademica.Domain.Evaluation;
@@ -42,6 +43,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<DataPolicy> DataPolicies => Set<DataPolicy>();
     public DbSet<Consent> Consents => Set<Consent>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<JuryScore> JuryScores => Set<JuryScore>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder c)
     {

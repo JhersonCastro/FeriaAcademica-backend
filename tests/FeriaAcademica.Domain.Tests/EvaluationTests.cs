@@ -237,10 +237,9 @@ public class EvaluationTests
     // ---- who can do what ----
 
     [Fact]
-    public void Only_the_super_admin_coordinators_and_teachers_manage_the_evaluation()
+    public void Only_coordinators_and_teachers_manage_the_evaluation()
     {
         EvaluationPolicy.EnsureCanManage(true, []);
-        EvaluationPolicy.EnsureCanManage(false, [EventRole.Coordinator]);
         EvaluationPolicy.EnsureCanManage(false, [EventRole.Teacher]);
 
         Fails(() => EvaluationPolicy.EnsureCanManage(false, [EventRole.Jury, EventRole.Participant, EventRole.Attendee]));

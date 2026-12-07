@@ -10,11 +10,11 @@ internal sealed class DownloadWorkFileHandler(IWorkFileReadModel files, IRoleAss
 {
     public async ValueTask<WorkFileDownload?> Handle(DownloadWorkFileQuery q, CancellationToken ct)
     {
-        var info = await files.FindAsync(q.WorkId, WorkFileLocation.Url(q.WorkId, q.FileId), q.UserId, ct);
+        var info = await files.FindAsync(q.WorkId, WorkFileLocation.Url(q.WorkId, q.FileId), ct);
         if (info is null) return null;
 
         var eventRoles = await roles.GetRolesAsync(q.UserId, info.EventId, ct);
-        if (!WorkFileAccess.CanRead(q.UserId, info.AuthorId, info.ReviewerId, q.IsSuperAdmin, eventRoles, info.IsAssignedJury)) return null;
+        if (!WorkFileAccess.CanRead(q.UserId, info.AuthorId, info.ReviewerId, q.IsCoordinator, eventRoles, info.IsEvaluable)) return null;
 
         var stored = await storage.OpenReadAsync(WorkFileLocation.Key(q.WorkId, q.FileId), ct);
         if (stored is null) return null;

@@ -1,3 +1,4 @@
+using FeriaAcademica.Api;
 using FeriaAcademica.Application;
 using FeriaAcademica.Domain.Common;
 using FeriaAcademica.Infrastructure;
@@ -22,6 +23,7 @@ builder.Services.AddRateLimiter(o =>
 });
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(config);
+if (config.GetValue("Reminders:Enabled", true)) builder.Services.AddHostedService<StageReminderService>();
 
 // Cookie-based auth through ASP.NET Core Identity.
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
@@ -38,14 +40,19 @@ builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
         o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
     }));
 
-// The super admin is the only global role; every other role belongs to an event.
+// Global roles: super admin and coordinator; every other role belongs to an event.
 builder.Services.AddAuthorizationBuilder()
-    .AddPolicy(AppClaims.SuperAdminPolicy, p => p.RequireAuthenticatedUser().RequireClaim(AppClaims.SuperAdmin, "true"));
+    .AddPolicy(AppClaims.SuperAdminPolicy, p => p.RequireAuthenticatedUser().RequireClaim(AppClaims.SuperAdmin, "true"))
+    .AddPolicy(AppClaims.CoordinatorPolicy, p => p.RequireAuthenticatedUser().RequireClaim(AppClaims.Coordinator, "true"))
+    .AddPolicy(AppClaims.StaffPolicy, p => p.RequireAuthenticatedUser().RequireAssertion(c => c.User.HasClaim(AppClaims.SuperAdmin, "true") || c.User.HasClaim(AppClaims.Coordinator, "true")));
 // Only the configured frontend may call the API with the session cookie, so production can point it at its HTTPS address.
 var frontendOrigin = (config["Frontend:BaseUrl"] ?? "http://localhost:4200").TrimEnd('/');
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(frontendOrigin).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
 var app = builder.Build();
+
+// First, so it sees the final status, rule violations included.
+app.UseAuditLog();
 
 // Domain rule violations -> 400 ProblemDetails.
 app.Use(async (ctx, next) =>

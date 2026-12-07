@@ -34,8 +34,12 @@ public class AuthController(IMediator mediator) : ControllerBase
     public const string RegisterRateLimit = "register";
 
     [HttpPost("login")]
-    public async Task<UserDto> Login(LoginRequest r, CancellationToken ct) =>
-        await mediator.Send(new SignInCommand(r.Email, r.Password, r.Remember), ct);
+    public async Task<UserDto> Login(LoginRequest r, CancellationToken ct)
+    {
+            var user = await mediator.Send(new SignInCommand(r.Email, r.Password, r.Remember), ct);
+        HttpContext.Items[AuditMiddleware.UserIdItem] = user.Id;
+        return user;
+    }
 
     [HttpPost("logout"), Authorize]
     public async Task<IActionResult> Logout(CancellationToken ct)

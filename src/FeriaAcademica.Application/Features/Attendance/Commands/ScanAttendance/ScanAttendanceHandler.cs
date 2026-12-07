@@ -18,7 +18,7 @@ internal sealed class ScanAttendanceHandler(
     {
         var academicEvent = await events.GetAsync(c.EventId, ct) ?? throw new DomainException("Event not found.");
         academicEvent.EnsureIsLive();
-        AttendancePolicy.EnsureCanManage(c.ActorIsSuperAdmin, await roles.GetRolesAsync(c.ActorId, academicEvent.Id, ct));
+        AttendancePolicy.EnsureCanManage(c.ActorIsCoordinator, await roles.GetRolesAsync(c.ActorId, academicEvent.Id, ct));
 
         var token = c.QrToken?.Trim();
         var registration = string.IsNullOrEmpty(token) ? null : await registrations.GetByQrTokenAsync(token, ct);

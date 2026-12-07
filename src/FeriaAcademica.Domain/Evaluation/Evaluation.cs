@@ -187,10 +187,10 @@ public sealed class WorkResult
 /// <summary>Who defines the evaluation of an event and who may answer it.</summary>
 public static class EvaluationPolicy
 {
-    public static void EnsureCanManage(bool isSuperAdmin, IReadOnlyCollection<EventRole> eventRoles)
+    public static void EnsureCanManage(bool isCoordinator, IReadOnlyCollection<EventRole> eventRoles)
     {
-        if (isSuperAdmin || eventRoles.Contains(EventRole.Coordinator) || eventRoles.Contains(EventRole.Teacher)) return;
-        throw new DomainException("Only the super admin or a coordinator or teacher of the event can manage its evaluation.");
+        if (isCoordinator || eventRoles.Contains(EventRole.Teacher)) return;
+        throw new DomainException("Only a coordinator or teacher of the event can manage its evaluation.");
     }
 
     /// <summary>Only people who attended can evaluate, while the Evaluation stage is open (or, without dates for it, once the event is closed), the works of others that reached the fair.</summary>

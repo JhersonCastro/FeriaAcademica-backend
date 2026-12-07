@@ -11,7 +11,7 @@ internal sealed class ListEventRegistrationsHandler(IAcademicEventRepository eve
     public async ValueTask<IReadOnlyList<EventRegistrationDto>> Handle(ListEventRegistrationsQuery q, CancellationToken ct)
     {
         var academicEvent = await events.GetAsync(q.EventId, ct) ?? throw new DomainException("Event not found.");
-        AttendancePolicy.EnsureCanManage(q.ActorIsSuperAdmin, await roles.GetRolesAsync(q.ActorId, academicEvent.Id, ct));
+        AttendancePolicy.EnsureCanManage(q.ActorIsCoordinator, await roles.GetRolesAsync(q.ActorId, academicEvent.Id, ct));
         return await registrations.ListAsync(academicEvent.Id, ct);
     }
 }

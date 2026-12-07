@@ -10,7 +10,8 @@ public class ApplicationUser : IdentityUser<Guid>
     public DateOnly? BirthDate { get; set; }
     public string? GuardianName { get; set; }
     public string? GuardianEmail { get; set; }
-    public bool IsSuperAdmin { get; set; }   // the only global role; every other role belongs to an event
+    public bool IsSuperAdmin { get; set; }   // technical administration: users, institutions and the audit log
+    public bool IsCoordinator { get; set; }  // creates and runs every fair; the other roles belong to one event
     public UserStatus Status { get; set; } = UserStatus.Active;   // decided by Domain.Users.UserAccount
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

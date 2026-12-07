@@ -10,6 +10,8 @@ internal static class UserClaims
 
     public static bool IsSuperAdmin(this ClaimsPrincipal user) => user.HasClaim(AppClaims.SuperAdmin, "true");
 
+    public static bool IsCoordinator(this ClaimsPrincipal user) => user.HasClaim(AppClaims.Coordinator, "true");
+
     public static Guid? UserIdOrNull(this ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
 }
