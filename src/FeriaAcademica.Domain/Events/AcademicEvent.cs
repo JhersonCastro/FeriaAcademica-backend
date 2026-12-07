@@ -48,12 +48,13 @@ public sealed class AcademicEvent : Entity
         stored == EventStatus.Published && eventStart is { } start && eventEnd is { } end && now >= start && now < end ? EventStatus.InProgress : stored;
 
     /// <summary>
-    /// The attendees evaluate while the Evaluation stage is open; a fair without dates for it is evaluated once it is closed.
+    /// The attendees evaluate while the Evaluation stage is open and the fair is not closed; a fair without dates for it is evaluated once it is closed.
     /// A fair that is not published yet or was cancelled is never evaluated.
     /// </summary>
     public static bool IsEvaluationOpen(EventStatus status, DateTime? evaluationStart, DateTime? evaluationEnd, DateTime now) =>
-        status is not (EventStatus.Configuration or EventStatus.Cancelled)
-        && (evaluationStart is { } start && evaluationEnd is { } end ? now >= start && now < end : status is EventStatus.Closed or EventStatus.Archived);
+        evaluationStart is { } start && evaluationEnd is { } end
+            ? status is EventStatus.Published or EventStatus.InProgress && now >= start && now < end
+            : status is EventStatus.Closed or EventStatus.Archived;
 
     public bool IsEvaluationOpenAt(DateTime now) =>
         IsEvaluationOpen(Status, ActiveStage(StageType.Evaluation)?.StartDate, ActiveStage(StageType.Evaluation)?.EndDate, now);
@@ -158,6 +159,7 @@ public sealed class AcademicEvent : Entity
     {
         var stage = _stages.FirstOrDefault(s => s.Type == StageType.Registration && s.Status != StageStatus.Disabled)
             ?? throw new DomainException("This event does not have a Registration stage, so attendees cannot register.");
+        if (stage.StartDate is { } start && now < start) throw new DomainException("The Registration stage has not started yet.");
         if (stage.EndDate is { } end && now >= end) throw new DomainException("The Registration stage is over.");
     }
 
@@ -235,9 +237,17 @@ public sealed class AcademicEvent : Entity
         if (SubmissionOpensAt is { } opens && now < opens) throw new DomainException("The reception stage has not started yet.");
     }
 
-    public void EnsureAcceptsReviews()
+    public void EnsureAcceptsReviews(DateTime now)
     {
         if (!IsLive) throw new DomainException($"An event in state {Status} does not accept reviews.");
+        if (ActiveStage(StageType.Admission)?.EndDate is { } end && now >= end) throw new DomainException("The admission stage is over.");
+    }
+
+    /// <summary>A closed fair still takes it: the participation certificate needs it and is only handed out after closing.</summary>
+    public void EnsureAcceptsFinalVersion()
+    {
+        if (Status is EventStatus.Cancelled or EventStatus.Archived)
+            throw new DomainException($"An event in state {Status} does not accept the final version.");
     }
 
     public void EnsureAcceptsInvitations()

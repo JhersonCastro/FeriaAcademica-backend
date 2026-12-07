@@ -47,11 +47,11 @@ public class PendingRulesTests
     [Fact]
     public void Reviews_need_a_published_or_in_progress_event()
     {
-        Published().EnsureAcceptsReviews();
+        Published().EnsureAcceptsReviews(Start);
         var closed = Published();
         closed.Close();
-        Assert.Equal("An event in state Closed does not accept reviews.", Assert.Throws<DomainException>(closed.EnsureAcceptsReviews).Message);
-        Assert.Equal("An event in state Configuration does not accept reviews.", Assert.Throws<DomainException>(NewEvent().EnsureAcceptsReviews).Message);
+        Assert.Equal("An event in state Closed does not accept reviews.", Assert.Throws<DomainException>(() => closed.EnsureAcceptsReviews(Start)).Message);
+        Assert.Equal("An event in state Configuration does not accept reviews.", Assert.Throws<DomainException>(() => NewEvent().EnsureAcceptsReviews(Start)).Message);
     }
 
     [Fact]

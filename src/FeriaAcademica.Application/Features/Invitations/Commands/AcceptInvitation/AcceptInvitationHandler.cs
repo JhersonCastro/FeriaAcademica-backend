@@ -8,12 +8,15 @@ using Mediator;
 namespace FeriaAcademica.Application.Features.Invitations.Commands.AcceptInvitation;
 
 internal sealed class AcceptInvitationHandler(
-    IInvitationRepository invitations, IUserAccounts accounts, IRoleAssignmentRepository roles, IParticipationRepository participations, IUnitOfWork uow)
+    IInvitationRepository invitations, IUserAccounts accounts, IRoleAssignmentRepository roles, IParticipationRepository participations, IUnitOfWork uow,
+    IAcademicEventRepository events)
     : ICommandHandler<AcceptInvitationCommand, Unit>
 {
     public async ValueTask<Unit> Handle(AcceptInvitationCommand c, CancellationToken ct)
     {
         var invitation = await invitations.GetByTokenAsync(c.Token, ct) ?? throw new DomainException("Invitation not found.");
+        var academicEvent = await events.GetAsync(invitation.EventId, ct) ?? throw new DomainException("Event not found.");
+        academicEvent.EnsureAcceptsInvitations();   // before creating an account for a fair that is over
         var now = DateTime.UtcNow;
 
         Guid userId;

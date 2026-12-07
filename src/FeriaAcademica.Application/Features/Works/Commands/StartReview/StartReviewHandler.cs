@@ -13,7 +13,7 @@ internal sealed class StartReviewHandler(IWorkRepository works, IParticipationRe
         var work = await works.GetAsync(c.WorkId, ct) ?? throw new DomainException("Work not found.");
         var participation = await participations.GetAsync(work.ParticipationId, ct) ?? throw new DomainException("Participation not found.");
         var academicEvent = await events.GetAsync(participation.EventId, ct) ?? throw new DomainException("Event not found.");
-        academicEvent.EnsureAcceptsReviews();
+        academicEvent.EnsureAcceptsReviews(DateTime.UtcNow);
         work.StartReview(c.ReviewerId, DateTime.UtcNow);
         await uow.SaveChangesAsync(ct);
         return Unit.Value;

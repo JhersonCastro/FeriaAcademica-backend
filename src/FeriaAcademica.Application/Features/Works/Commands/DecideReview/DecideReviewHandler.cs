@@ -24,7 +24,7 @@ internal sealed class DecideReviewHandler(
         var now = DateTime.UtcNow;
         var participation = await participations.GetAsync(work.ParticipationId, ct) ?? throw new DomainException("Participation not found.");
         var academicEvent = await events.GetAsync(participation.EventId, ct) ?? throw new DomainException("Event not found.");
-        academicEvent.EnsureAcceptsReviews();
+        academicEvent.EnsureAcceptsReviews(DateTime.UtcNow);
         work.Decide(c.ReviewerId, decision, c.Feedback?.Trim(), now, academicEvent.SubmissionDeadline);
 
         // The message follows the resulting status, so a closure by the rejection limit is reported as a rejection.

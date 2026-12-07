@@ -21,7 +21,7 @@ internal sealed class ScoreWorkHandler(IAcademicEventRepository events, IWorkRep
         if (author is null || author.EventId != c.EventId) throw new DomainException("Work not found.");
 
         var now = DateTime.UtcNow;
-        JuryScore.EnsureCanScore(academicEvent, await roles.GetRolesAsync(c.UserId, c.EventId, ct), work, author.UserId == c.UserId, now);
+        JuryScore.EnsureCanScore(academicEvent, await roles.GetRolesAsync(c.UserId, c.EventId, ct), work, author.UserId == c.UserId, work.ProfessorId == c.UserId, now);
 
         if (await scores.GetAsync(c.WorkId, c.UserId, ct) is { } existing) existing.Change(score, now);
         else await scores.AddAsync(JuryScore.Create(c.WorkId, c.UserId, score, now), ct);

@@ -14,7 +14,7 @@ internal sealed class SendInvitationHandler(
     public async ValueTask<Guid> Handle(SendInvitationCommand c, CancellationToken ct)
     {
         var email = UserInput.Email(c.Email);
-        if (!Enum.TryParse<EventRole>(c.Role, ignoreCase: true, out var role)) throw new DomainException($"Unknown role '{c.Role}'.");
+        var role = RoleAssignment.ParseRole(c.Role);
         var academicEvent = await events.GetAsync(c.EventId, ct) ?? throw new DomainException("Event not found.");
 
         academicEvent.EnsureAcceptsInvitations();

@@ -11,7 +11,7 @@ internal sealed class RemoveEventRoleHandler(IRoleAssignmentRepository roles, IU
 {
     public async ValueTask<Unit> Handle(RemoveEventRoleCommand c, CancellationToken ct)
     {
-        if (!Enum.TryParse<EventRole>(c.Role, ignoreCase: true, out var role)) throw new DomainException($"Unknown role '{c.Role}'.");
+        var role = RoleAssignment.ParseRole(c.Role);
         var assignment = await roles.GetAsync(c.UserId, c.EventId, role, ct) ?? throw new DomainException("The user does not have that role in this event.");
         assignment.EnsureCanBeRemoved(await roles.IsInUseAsync(assignment, DateTime.UtcNow, ct));
 

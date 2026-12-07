@@ -9,7 +9,7 @@ using Mediator;
 
 namespace FeriaAcademica.Application.Features.Works.Commands.SubmitFinalVersion;
 
-internal sealed class SubmitFinalVersionHandler(IWorkRepository works, IParticipationRepository participations, INotificationRepository notifications, IFileStorage storage, IUnitOfWork uow, IRealtimePublisher realtime)
+internal sealed class SubmitFinalVersionHandler(IWorkRepository works, IParticipationRepository participations, INotificationRepository notifications, IFileStorage storage, IUnitOfWork uow, IRealtimePublisher realtime, IAcademicEventRepository events)
     : ICommandHandler<SubmitFinalVersionCommand, AddedArtifact>
 {
     public const string NotificationType = "FinalVersionSubmitted";
@@ -19,6 +19,8 @@ internal sealed class SubmitFinalVersionHandler(IWorkRepository works, IParticip
         var work = await works.GetAsync(c.WorkId, ct) ?? throw new DomainException("Work not found.");
         var participation = await participations.GetAsync(work.ParticipationId, ct) ?? throw new DomainException("Participation not found.");
         participation.EnsureOwnedBy(c.ActorId);
+        var academicEvent = await events.GetAsync(participation.EventId, ct) ?? throw new DomainException("Event not found.");
+        academicEvent.EnsureAcceptsFinalVersion();
 
         var now = DateTime.UtcNow;
         var fileId = Guid.NewGuid();

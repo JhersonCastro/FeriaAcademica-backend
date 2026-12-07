@@ -10,7 +10,7 @@ public sealed record ListJuryWorksQuery(Guid EventId, Guid UserId) : IQuery<Jury
 /// <param name="CanScore">True while the evaluation of the fair is open.</param>
 public sealed record JuryWorksDto(Guid EventId, bool CanScore, DateTime? EvaluationStart, DateTime? EvaluationEnd, IReadOnlyList<JuryWorkDto> Works);
 
-public sealed record JuryWorkDto(Guid WorkId, string Title, string? Summary, string AuthorName, bool IsOwnWork, int? MyScore, IReadOnlyList<ArtifactDto> Artifacts);
+public sealed record JuryWorkDto(Guid WorkId, string Title, string? Summary, string AuthorName, bool IsOwnWork, bool IsReviewer, int? MyScore, IReadOnlyList<ArtifactDto> Artifacts);
 
 public interface IJuryReadModel { Task<IReadOnlyList<JuryWorkDto>> ListAsync(Guid eventId, Guid juryId, CancellationToken ct); }
 

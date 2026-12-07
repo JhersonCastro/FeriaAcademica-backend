@@ -18,7 +18,7 @@ public class EvaluationApiTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         var admin = await _api.LoginAsync(ApiFactory.AdminEmail);
-        _eventId = await _api.CreateEventAsync(await admin.MyIdAsync(), "Feria 2026", closed: true, timelineStart: EvaluationOpenStart);
+        _eventId = await _api.CreateEventAsync(await admin.MyIdAsync(), "Feria 2026", closed: false, timelineStart: EvaluationOpenStart);
 
         var coordinatorId = await _api.CreateUserAsync("coordinador@feria.test", "Coordinación");
         await _api.GiveRoleAsync(_eventId, coordinatorId, EventRole.Coordinator);
@@ -68,7 +68,7 @@ public class EvaluationApiTests : IAsyncLifetime
         var evaluation = await GetEvaluationAsync(_coordinator);
 
         Assert.Equal("Feria 2026", evaluation.GetProperty("eventName").GetString());
-        Assert.Equal("Closed", evaluation.GetProperty("eventStatus").GetString());
+        Assert.Equal("Published", evaluation.GetProperty("eventStatus").GetString());
         Assert.True(evaluation.GetProperty("canEdit").GetBoolean());
         Assert.Equal(0, evaluation.GetProperty("answersCount").GetInt32());
         Assert.Empty(evaluation.GetProperty("questions").EnumerateArray());
