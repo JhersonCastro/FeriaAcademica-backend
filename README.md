@@ -63,7 +63,6 @@ Frontend__BaseUrl=https://dirección-pública-del-frontend
 
 ## Usuarios y roles
 
-- **Súper admin** (el administrador): único rol global. Crea usuarios, los edita, los activa o desactiva, crea eventos y asigna roles.
 - **Roles globales**: súper admin (auditoría, usuarios, instituciones) y coordinador (`isCoordinator`: crea y gestiona todas las ferias; lo asigna el súper admin).
 - **Roles por evento**: profesor (`Teacher`), jurado (`Jury`), estudiante (`Participant`) y público (`Attendee`). Una persona puede tener varios roles en un mismo evento y roles distintos en eventos distintos; no quedan en el usuario.
 - **Estados de la cuenta**: `Pending` (creada, sin contraseña), `Active` e `Inactive` (no puede iniciar sesión y sus sesiones abiertas se cierran en menos de un minuto).
@@ -78,14 +77,16 @@ Las cuentas nacen de dos formas:
 | Método y ruta | Quién | Para |
 | --- | --- | --- |
 | `POST /api/auth/login` · `POST /api/auth/logout` | Todos | Sesión con cookie. Tras 5 intentos fallidos la cuenta se bloquea 15 minutos. |
-| `GET /api/auth/me` | Con sesión | Datos del usuario, si es súper admin y sus roles por evento (para armar el menú). |
+| `GET /api/auth/me` | Con sesión | Datos del usuario, si es súper admin o coordinador y sus roles por evento (para armar el menú). |
 | `POST /api/auth/forgot-password` | Todos | Envía el enlace de recuperación. Responde igual exista o no el correo. |
 | `POST /api/auth/reset-password` | Todos | Define la contraseña con el enlace (recuperación o primera contraseña). |
 | `PUT /api/users/me` | Con sesión | Editar mis datos personales. |
-| `GET /api/users?search=&role=&status=&page=&pageSize=` | Súper admin | Listado paginado; busca por nombre o correo y filtra por rol o estado. |
+| `GET /api/users?search=&role=&status=&page=&pageSize=` | Súper admin o coordinador | Listado paginado; busca por nombre o correo y filtra por rol o estado. |
 | `GET /api/users/{id}` · `POST /api/users` · `PUT /api/users/{id}` | Súper admin | Ver, crear y editar usuarios. |
 | `POST /api/users/{id}/activate` · `POST /api/users/{id}/deactivate` | Súper admin | Cambiar el estado. |
-| `POST /api/events/{id}/roles` | Súper admin | Dar un rol a un usuario en un evento. |
+| `GET /api/events/{id}/roles` | Coordinador | Quién tiene qué rol en el evento (`userId`, `fullName`, `email`, `role`). |
+| `POST /api/events/{id}/roles` | Coordinador | Dar un rol a un usuario en un evento. |
+| `DELETE /api/events/{id}/roles/{userId}/{role}` | Coordinador | Quitar un profesor o jurado, mientras no tenga estudiantes o trabajos por revisar, ni notas puestas. |
 | `POST /api/events/{id}/invitations` | Profesor del evento | Invitar a un estudiante (`Participant`) o invitado (`Attendee`). |
 | `GET /api/invitations/{token}` · `POST /api/invitations/{token}/accept` | Todos | Ver y aceptar una invitación. |
 
@@ -116,7 +117,7 @@ El backend genera el QR de cada inscrito y registra la asistencia; el frontend d
 
 La respuesta incluye `attendeeName` y `enteredAt` para mostrar quién es. Dos lectores escaneando el mismo QR a la vez producen una sola asistencia (índice único en la base). Solo se inscribe y se toma asistencia mientras el evento está publicado o en curso.
 
-**Cupos:** un evento puede tener `capacity` (opcional; sin valor es ilimitado). Si ya no quedan cupos, inscribirse responde 400 (`The event is full`). Solo las inscripciones no canceladas ocupan cupo. `GET /api/events` devuelve `capacity`, `registered` y `availableSeats`. El súper admin lo define al crear el evento o con `PUT /api/events/{id}/capacity` (`{ "capacity": 100 }`, `null` quita el límite; no puede ser menor que los inscritos actuales).
+**Cupos:** un evento puede tener `capacity` (opcional; sin valor es ilimitado). Si ya no quedan cupos, inscribirse responde 400 (`The event is full`). Solo las inscripciones no canceladas ocupan cupo. `GET /api/events` devuelve `capacity`, `registered` y `availableSeats`. El coordinador lo define al crear el evento o con `PUT /api/events/{id}/capacity` (`{ "capacity": 100 }`, `null` quita el límite; no puede ser menor que los inscritos actuales).
 
 | Método y ruta | Quién | Para |
 | --- | --- | --- |
@@ -149,7 +150,7 @@ Los mensajes se publican **después de guardar** en la base de datos. El reparto
 
 **Descargar un archivo.** El `fileUrl` de un artefacto subido (`/api/works/{id}/files/{fileId}`) se abre con `GET` y descarga el PDF. Pueden hacerlo el autor, el profesor que revisa el trabajo, los coordinadores y, si el trabajo ya fue aprobado, los jurados de su feria. Cualquier otra persona recibe 404, igual que si el archivo no existiera, y sin sesión responde 401.
 
-**Etapas de la feria (T-13).** Las fechas de la feria (`startDate` y `endDate` en `GET /api/events`) se calculan de su línea de tiempo: el inicio más temprano y el fin más tardío de las etapas con fechas que no se han quitado, o `null` si ninguna las tiene; el listado se ordena por `startDate`. `POST /api/events` acepta `stages` opcional (`[{ "type": "Call", "startDate": ..., "endDate": ... }]`) y guarda esas etapas con la feria; un tipo repetido o desconocido responde 400. `GET /api/events/{id}/stages` lo puede leer cualquier persona con sesión: lista las etapas de la línea de tiempo, ordenadas por fecha de inicio (las que no tienen fechas van al final): `type` (`Configuration`, `Call`, `Nomination`, `Reception`, `Admission`, `Registration`, `Evaluation`, `Results`, `Publication`), `order` (su posición en esa secuencia, de 1 a 9), `status` (`Scheduled` antes de empezar o sin fechas, `Open` desde `startDate` hasta `endDate` sin incluirlo, `Closed` desde `endDate`; se calcula con la hora actual en UTC al consultar), `startDate` y `endDate` en UTC (`null` si no tiene). Lo demás es solo del súper admin. `PATCH /api/events/{id}/stages/{type}` cambia solo las fechas que se envían (`{ "startDate": ... }`, `{ "endDate": ... }` o ambas) de una etapa que está en la línea de tiempo; si la etapa no tiene fechas, hay que enviar las dos. Las etapas quitadas no aparecen; 404 si la feria no existe. `PUT /api/events/{id}/stages/{type}` agrega o reprograma una etapa (`{ "startDate": ..., "endDate": ... }`; envíe siempre la zona, `Z` o un desfase como `-05:00`, porque una fecha sin zona se toma como hora del servidor) y vuelve a poner en la línea de tiempo una que se quitó. `DELETE /api/events/{id}/stages/{type}` la quita de la línea de tiempo: no la borra, queda deshabilitada y pierde sus fechas (400 si no está en la línea de tiempo). Una feria publicada conserva al menos una etapa activa, y las de una feria cerrada no se cambian. Quitar la recepción elimina el plazo de entrega. El backend no valida que las etapas no se solapen: eso lo muestra el frontend.
+**Etapas de la feria (T-13).** Las fechas de la feria (`startDate` y `endDate` en `GET /api/events`) se calculan de su línea de tiempo: el inicio más temprano y el fin más tardío de las etapas con fechas que no se han quitado, o `null` si ninguna las tiene; el listado se ordena por `startDate`. `POST /api/events` acepta `stages` opcional (`[{ "type": "Call", "startDate": ..., "endDate": ... }]`) y guarda esas etapas con la feria; un tipo repetido o desconocido responde 400. `GET /api/events/{id}/stages` lo puede leer cualquier persona con sesión: lista las etapas de la línea de tiempo, ordenadas por fecha de inicio (las que no tienen fechas van al final): `type` (`Configuration`, `Call`, `Nomination`, `Reception`, `Admission`, `Registration`, `Evaluation`, `Results`, `Publication`), `order` (su posición en esa secuencia, de 1 a 9), `status` (`Scheduled` antes de empezar o sin fechas, `Open` desde `startDate` hasta `endDate` sin incluirlo, `Closed` desde `endDate`; se calcula con la hora actual en UTC al consultar), `startDate` y `endDate` en UTC (`null` si no tiene). Lo demás es solo del coordinador. `PATCH /api/events/{id}/stages/{type}` cambia solo las fechas que se envían (`{ "startDate": ... }`, `{ "endDate": ... }` o ambas) de una etapa que está en la línea de tiempo; si la etapa no tiene fechas, hay que enviar las dos. Las etapas quitadas no aparecen; 404 si la feria no existe. `PUT /api/events/{id}/stages/{type}` agrega o reprograma una etapa (`{ "startDate": ..., "endDate": ... }`; envíe siempre la zona, `Z` o un desfase como `-05:00`, porque una fecha sin zona se toma como hora del servidor) y vuelve a poner en la línea de tiempo una que se quitó. `DELETE /api/events/{id}/stages/{type}` la quita de la línea de tiempo: no la borra, queda deshabilitada y pierde sus fechas (400 si no está en la línea de tiempo). Una feria publicada conserva al menos una etapa activa, y las de una feria cerrada no se cambian. Quitar la recepción elimina el plazo de entrega. El backend no valida que las etapas no se solapen: eso lo muestra el frontend.
 
 **Plazo (HU-013).** `GET /api/events` devuelve `submissionDeadline`: el fin de la etapa de recepción (`null` si no hay plazo). Después de esa fecha no se puede crear, adjuntar, enviar ni retirar un trabajo enviado.
 
@@ -158,13 +159,13 @@ Los mensajes se publican **después de guardar** en la base de datos. El reparto
 | `GET /api/events/{id}/participations/me` | Con sesión | Mi participación en el evento (`id`, `invitedBy`). |
 | `GET /api/events/{id}/professors` | Con sesión | Profesores del evento (`id`, `fullName`). |
 | `POST /api/works/{id}/artifacts/file` | Autor del trabajo | Subir un archivo como nueva versión de un artefacto. |
-| `GET /api/works/{id}/files/{fileId}` | Autor, profesor que revisa, coordinador del evento, jurado asignado y súper admin | Descargar un archivo subido (`fileUrl` del artefacto). |
+| `GET /api/works/{id}/files/{fileId}` | Autor, profesor que revisa, coordinador y jurado de la feria (si el trabajo está aprobado) | Descargar un archivo subido (`fileUrl` del artefacto). |
 
 ## Versión final, informe del evento y certificados
 
 **Versión final (HU-030).** Cuando el profesor aprueba un trabajo (`Admitted`), su autor sube la versión definitiva con `POST /api/works/{id}/final-version` como `multipart/form-data` con un único campo `file` (el PDF). Se valida el formato (PDF) y el tamaño (10 MB) antes de guardar el archivo, y el documento queda marcado como definitivo (`isFinal` en `GET /api/works/{id}`) y se descarga con su `fileUrl`, como cualquier otro archivo. Solo hay una versión final por trabajo.
 
-**Informe del evento (HU-031, HU-032).** `GET /api/events/{id}/report/summary` calcula las cifras en el momento de pedirlas. El informe es HTML libre que arma el súper admin (texto, estilos, imágenes en línea con `data:`), y el frontend inserta allí esas cifras. El PDF es esa misma página; el servidor no descarga imágenes ni hojas de estilo externas.
+**Informe del evento (HU-031, HU-032).** `GET /api/events/{id}/report/summary` calcula las cifras en el momento de pedirlas. El informe es HTML libre que arma el coordinador (texto, estilos, imágenes en línea con `data:`), y el frontend inserta allí esas cifras. El PDF es esa misma página; el servidor no descarga imágenes ni hojas de estilo externas.
 
 | Campo | Cuenta |
 | --- | --- |
@@ -181,10 +182,10 @@ Los mensajes se publican **después de guardar** en la base de datos. El reparto
 | Método y ruta | Quién | Para |
 | --- | --- | --- |
 | `POST /api/works/{id}/final-version` | Autor del trabajo | Subir la versión final. |
-| `GET /api/events/{id}/report/summary` | Súper admin | Cifras consolidadas del evento, actualizadas al pedirlas. |
-| `GET` · `PUT /api/events/{id}/report` | Súper admin | Leer o guardar el HTML del informe. |
-| `GET /api/events/{id}/report/pdf` | Súper admin | Descargar el informe en PDF. |
-| `POST /api/events/{id}/close` | Súper admin | Terminar el evento (habilita los certificados y cierra inscripciones). |
+| `GET /api/events/{id}/report/summary` | Coordinador | Cifras consolidadas del evento, actualizadas al pedirlas. |
+| `GET` · `PUT /api/events/{id}/report` | Coordinador | Leer o guardar el HTML del informe. |
+| `GET /api/events/{id}/report/pdf` | Coordinador | Descargar el informe en PDF. |
+| `POST /api/events/{id}/close` | Coordinador | Terminar el evento (habilita los certificados y cierra inscripciones). |
 | `GET /api/certificates/mine` | Con sesión | «Mis certificados»: `type`, `available` y `code` si ya se emitió. |
 | `GET /api/certificates/events/{eventId}/{Attendance\|Participation\|Recognition}/pdf` | Con sesión | Descargar el certificado en PDF. |
 

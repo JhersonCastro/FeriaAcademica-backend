@@ -4,6 +4,7 @@ using FeriaAcademica.Application.Features.Events.Commands.CancelEvent;
 using FeriaAcademica.Application.Features.Events.Commands.CloseEvent;
 using FeriaAcademica.Application.Features.Events.Commands.CreateEvent;
 using FeriaAcademica.Application.Features.Events.Commands.PublishEvent;
+using FeriaAcademica.Application.Features.Events.Commands.RemoveEventRole;
 using FeriaAcademica.Application.Features.Events.Commands.RemoveEventStage;
 using FeriaAcademica.Application.Features.Events.Commands.RescheduleEventStage;
 using FeriaAcademica.Application.Features.Events.Commands.SaveCertificateTemplate;
@@ -18,6 +19,7 @@ using FeriaAcademica.Application.Features.Events.Queries.GetEventReport;
 using FeriaAcademica.Application.Features.Events.Queries.GetEventSummary;
 using FeriaAcademica.Application.Features.Events.Queries.GetMyParticipation;
 using FeriaAcademica.Application.Features.Events.Queries.ListEventProfessors;
+using FeriaAcademica.Application.Features.Events.Queries.ListEventRoles;
 using FeriaAcademica.Application.Features.Events.Queries.ListEvents;
 using FeriaAcademica.Application.Features.Events.Queries.ListEventStages;
 using FeriaAcademica.Application.Features.Invitations.Commands.SendInvitation;
@@ -141,11 +143,24 @@ public class EventsController(IMediator mediator) : ControllerBase
         return NoContent();
     }
 
-    /// <summary>Gives a user a role in this event (Coordinator, Teacher, Jury, Participant or Attendee).</summary>
+    /// <summary>Gives a user a role in this event (Teacher, Jury, Participant or Attendee).</summary>
     [HttpPost("{id:guid}/roles"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> AssignRole(Guid id, AssignRoleRequest r, CancellationToken ct)
     {
         await mediator.Send(new AssignEventRoleCommand(id, r.UserId, r.Role), ct);
+        return NoContent();
+    }
+
+    /// <summary>Who holds which role in this event.</summary>
+    [HttpGet("{id:guid}/roles"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
+    public async Task<IActionResult> ListRoles(Guid id, CancellationToken ct) =>
+        await mediator.Send(new ListEventRolesQuery(id), ct) is { } roles ? Ok(roles) : NotFound();
+
+    /// <summary>Takes a teacher or jury member out of this event, while nothing depends on them.</summary>
+    [HttpDelete("{id:guid}/roles/{userId:guid}/{role}"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
+    public async Task<IActionResult> RemoveRole(Guid id, Guid userId, string role, CancellationToken ct)
+    {
+        await mediator.Send(new RemoveEventRoleCommand(id, userId, role), ct);
         return NoContent();
     }
 

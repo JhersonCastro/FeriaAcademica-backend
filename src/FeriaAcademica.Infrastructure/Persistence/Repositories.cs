@@ -1,3 +1,4 @@
+using FeriaAcademica.Application.Features.Events.Queries.ListEventRoles;
 using FeriaAcademica.Domain.Users;
 using FeriaAcademica.Domain.Audit;
 using FeriaAcademica.Application.Features.Notifications.Commands.NotifyClosingStages;
@@ -108,6 +109,23 @@ internal sealed class RoleAssignmentRepository(AppDbContext db) : IRoleAssignmen
         await db.RoleAssignments.Where(r => r.UserId == userId && r.EventId == eventId).Select(r => r.Role).ToListAsync(ct);
 
     public async Task AddAsync(RoleAssignment assignment, CancellationToken ct) => await db.RoleAssignments.AddAsync(assignment, ct);
+
+    public Task<RoleAssignment?> GetAsync(Guid userId, Guid eventId, EventRole role, CancellationToken ct) =>
+        db.RoleAssignments.FirstOrDefaultAsync(r => r.UserId == userId && r.EventId == eventId && r.Role == role, ct);
+
+    public async Task<bool> IsInUseAsync(RoleAssignment a, DateTime now, CancellationToken ct)
+    {
+        var participations = db.Participations.Where(p => p.EventId == a.EventId);
+        if (a.Role == EventRole.Jury)
+            return await db.JuryScores.AnyAsync(s => s.JuryId == a.UserId && db.Works.Any(w => w.Id == s.WorkId && participations.Any(p => p.Id == w.ParticipationId)), ct);
+
+        // A pending invitation counts too: accepting it makes this teacher the student's reviewer.
+        return await db.Works.AnyAsync(w => w.ProfessorId == a.UserId && participations.Any(p => p.Id == w.ParticipationId), ct)
+            || await db.Invitations.AnyAsync(i => i.EventId == a.EventId && i.SenderId == a.UserId && i.Role == EventRole.Participant
+                && (i.Status == InvitationStatus.Accepted || (i.Status == InvitationStatus.Pending && i.ExpiresAt > now)), ct);
+    }
+
+    public void Remove(RoleAssignment assignment) => db.RoleAssignments.Remove(assignment);
 }
 
 internal sealed class InvitationRepository(AppDbContext db) : IInvitationRepository
@@ -460,6 +478,21 @@ internal sealed class EventProfessorReadModel(AppDbContext db) : IEventProfessor
                orderby u.FullName
                select new ProfessorDto(u.Id, u.FullName))
             .ToListAsync(ct);
+}
+
+internal sealed class EventRoleReadModel(AppDbContext db) : IEventRoleReadModel
+{
+    public async Task<IReadOnlyList<EventMemberDto>?> ListAsync(Guid eventId, CancellationToken ct)
+    {
+        if (!await db.Events.AnyAsync(e => e.Id == eventId, ct)) return null;
+        var rows = await (from r in db.RoleAssignments.AsNoTracking()
+                          join u in db.Users on r.UserId equals u.Id
+                          where r.EventId == eventId && r.Role != EventRole.Coordinator
+                          orderby u.FullName
+                          select new { u.Id, u.FullName, u.Email, r.Role })
+            .ToListAsync(ct);
+        return rows.Select(r => new EventMemberDto(r.Id, r.FullName, r.Email!, r.Role.ToString())).ToList();
+    }
 }
 
 internal sealed class NotificationRepository(AppDbContext db) : INotificationRepository

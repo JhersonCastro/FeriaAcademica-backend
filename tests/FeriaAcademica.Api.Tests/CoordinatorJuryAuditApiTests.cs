@@ -74,6 +74,32 @@ public class CoordinatorJuryAuditApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_coordinator_lists_and_removes_roles_that_nothing_depends_on()
+    {
+        var eventId = await _factory.CreateEventAsync(_adminId, "Feria", closed: false, timelineStart: DateTime.UtcNow.AddDays(-31));
+        var author = await _factory.CreateUserAsync("autor@feria.test", "Autora");
+        var teacher = await _factory.CreateUserAsync("profe@feria.test");
+        var jury = await _factory.CreateUserAsync("jurado@feria.test");
+        var idle = await _factory.CreateUserAsync("otro@feria.test");
+        var workId = await _factory.CreateApprovedWorkAsync(eventId, author, teacher);
+        await _factory.GiveRoleAsync(eventId, jury, EventRole.Jury);
+        await _factory.GiveRoleAsync(eventId, idle, EventRole.Jury);
+        var juryClient = await _factory.LoginAsync("jurado@feria.test");
+        (await juryClient.PutAsJsonAsync($"/api/events/{eventId}/jury/works/{workId}/score", new { score = 8 })).EnsureSuccessStatusCode();
+        var url = $"/api/events/{eventId}/roles";
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await juryClient.GetAsync(url)).StatusCode);
+        Assert.Contains((await (await _admin.GetAsync(url)).JsonAsync()).EnumerateArray(),
+            r => r.GetProperty("userId").GetGuid() == idle && r.GetProperty("role").GetString() == "Jury");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await _admin.DeleteAsync($"{url}/{jury}/Jury")).StatusCode);        // already scored
+        Assert.Equal(HttpStatusCode.BadRequest, (await _admin.DeleteAsync($"{url}/{teacher}/Teacher")).StatusCode);  // reviews a work
+        Assert.Equal(HttpStatusCode.NoContent, (await _admin.DeleteAsync($"{url}/{idle}/Jury")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _admin.DeleteAsync($"{url}/{idle}/Jury")).StatusCode);        // no longer there
+        Assert.Equal(HttpStatusCode.NotFound, (await _admin.GetAsync($"/api/events/{Guid.NewGuid()}/roles")).StatusCode);
+    }
+
+    [Fact]
     public async Task The_audit_log_records_sign_ins_and_rejected_writes_without_sensitive_data()
     {
         await _admin.PostAsJsonAsync("/api/invitations/secret-token-123/accept", new { fullName = "X", password = "NoImporta123!" });
