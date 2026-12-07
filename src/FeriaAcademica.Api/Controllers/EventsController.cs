@@ -13,6 +13,7 @@ using FeriaAcademica.Application.Features.Events.Commands.ScheduleEventStages;
 using FeriaAcademica.Application.Features.Events.Commands.SetEventCapacity;
 using FeriaAcademica.Application.Features.Events.Queries.DownloadEventReport;
 using FeriaAcademica.Application.Features.Events.Queries.GetCertificateTemplate;
+using FeriaAcademica.Application.Features.Events.Queries.GetEventDashboard;
 using FeriaAcademica.Application.Features.Events.Queries.GetEventReport;
 using FeriaAcademica.Application.Features.Events.Queries.GetEventSummary;
 using FeriaAcademica.Application.Features.Events.Queries.GetMyParticipation;
@@ -57,14 +58,14 @@ public class EventsController(IMediator mediator) : ControllerBase
     [HttpGet("{id:guid}/professors")]
     public async Task<IReadOnlyList<ProfessorDto>> ListProfessors(Guid id, CancellationToken ct) => await mediator.Send(new ListEventProfessorsQuery(id), ct);
 
-    [HttpPost, Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpPost, Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> Create(CreateEventRequest r, CancellationToken ct)
     {
         var id = await mediator.Send(new CreateEventCommand(r.InstitutionId, r.Name, User.UserId(), r.Capacity, r.Stages), ct);
         return Created($"/api/events/{id}", new { id });
     }
 
-    [HttpPost("{id:guid}/publish"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpPost("{id:guid}/publish"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> Publish(Guid id, CancellationToken ct)
     {
         await mediator.Send(new PublishEventCommand(id), ct);
@@ -72,7 +73,7 @@ public class EventsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>Ends a published or ongoing event: certificates become available and registrations stop.</summary>
-    [HttpPost("{id:guid}/close"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpPost("{id:guid}/close"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> Close(Guid id, CancellationToken ct)
     {
         await mediator.Send(new CloseEventCommand(id), ct);
@@ -80,7 +81,7 @@ public class EventsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>Cancels a fair that has not closed yet; the reason is required.</summary>
-    [HttpPost("{id:guid}/cancel"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpPost("{id:guid}/cancel"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> Cancel(Guid id, CancelRequest r, CancellationToken ct)
     {
         await mediator.Send(new CancelEventCommand(id, r.Reason), ct);
@@ -88,7 +89,7 @@ public class EventsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>Archives a closed fair.</summary>
-    [HttpPost("{id:guid}/archive"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpPost("{id:guid}/archive"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> Archive(Guid id, CancellationToken ct)
     {
         await mediator.Send(new ArchiveEventCommand(id), ct);
@@ -96,7 +97,7 @@ public class EventsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>Sets the seats for registrations (null removes the limit); it cannot go below the people already registered.</summary>
-    [HttpPut("{id:guid}/capacity"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpPut("{id:guid}/capacity"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> SetCapacity(Guid id, SetCapacityRequest r, CancellationToken ct)
     {
         await mediator.Send(new SetEventCapacityCommand(id, r.Capacity), ct);
@@ -104,7 +105,7 @@ public class EventsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>Sets the dates of several stages at once; the timeline rules are checked after all of them are applied, and nothing is saved if one fails.</summary>
-    [HttpPut("{id:guid}/stages"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpPut("{id:guid}/stages"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> ScheduleStages(Guid id, ScheduleStagesRequest r, CancellationToken ct)
     {
         await mediator.Send(new ScheduleEventStagesCommand(id, (r.Stages ?? []).Select(s => new StageChange(s.Type, s.StartDate, s.EndDate)).ToList()), ct);
@@ -112,7 +113,7 @@ public class EventsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>Sets a stage's dates; the end of the Reception stage is the submission deadline.</summary>
-    [HttpPut("{id:guid}/stages/{type}"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpPut("{id:guid}/stages/{type}"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> ScheduleStage(Guid id, StageType type, ScheduleStageRequest r, CancellationToken ct)
     {
         await mediator.Send(new ScheduleEventStageCommand(id, type, r.StartDate, r.EndDate), ct);
@@ -120,7 +121,7 @@ public class EventsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>Changes only the dates that are sent (start, end or both) of a stage in the timeline; a stage without dates needs both.</summary>
-    [HttpPatch("{id:guid}/stages/{type}"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpPatch("{id:guid}/stages/{type}"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> EditStage(Guid id, StageType type, EditStageRequest r, CancellationToken ct)
     {
         await mediator.Send(new RescheduleEventStageCommand(id, type, r.StartDate, r.EndDate), ct);
@@ -133,7 +134,7 @@ public class EventsController(IMediator mediator) : ControllerBase
         await mediator.Send(new ListEventStagesQuery(id), ct) is { } stages ? Ok(stages) : NotFound();
 
     /// <summary>Takes a stage out of the timeline (it is not deleted: scheduling it again with the PUT brings it back). A published event keeps at least one active stage.</summary>
-    [HttpDelete("{id:guid}/stages/{type}"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpDelete("{id:guid}/stages/{type}"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> RemoveStage(Guid id, StageType type, CancellationToken ct)
     {
         await mediator.Send(new RemoveEventStageCommand(id, type), ct);
@@ -141,7 +142,7 @@ public class EventsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>Gives a user a role in this event (Coordinator, Teacher, Jury, Participant or Attendee).</summary>
-    [HttpPost("{id:guid}/roles"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpPost("{id:guid}/roles"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> AssignRole(Guid id, AssignRoleRequest r, CancellationToken ct)
     {
         await mediator.Send(new AssignEventRoleCommand(id, r.UserId, r.Role), ct);
@@ -157,16 +158,21 @@ public class EventsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>The event's consolidated figures (works, registered people and attendees), up to date when asked for.</summary>
-    [HttpGet("{id:guid}/report/summary"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpGet("{id:guid}/report/summary"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> GetSummary(Guid id, CancellationToken ct) =>
         await mediator.Send(new GetEventSummaryQuery(id), ct) is { } summary ? Ok(summary) : NotFound();
 
+    /// <summary>Certificates, turnout, ranking of the works and the results of each evaluation question.</summary>
+    [HttpGet("{id:guid}/dashboard"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
+    public async Task<IActionResult> GetDashboard(Guid id, CancellationToken ct) =>
+        await mediator.Send(new GetEventDashboardQuery(id), ct) is { } dashboard ? Ok(dashboard) : NotFound();
+
     /// <summary>The event's certificate text; the default one when the event has none of its own.</summary>
-    [HttpGet("{id:guid}/certificate-template"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpGet("{id:guid}/certificate-template"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<CertificateTemplateDto> GetCertificateTemplate(Guid id, CancellationToken ct) => await mediator.Send(new GetCertificateTemplateQuery(id), ct);
 
     /// <summary>Saves the certificate text; it may use {nombre}, {feria}, {tipo} and {fecha}, and any other placeholder is rejected.</summary>
-    [HttpPut("{id:guid}/certificate-template"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpPut("{id:guid}/certificate-template"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> SaveCertificateTemplate(Guid id, CertificateTemplateRequest r, CancellationToken ct)
     {
         await mediator.Send(new SaveCertificateTemplateCommand(id, r.Title, r.Body, r.SignerName, r.SignerRole), ct);
@@ -174,12 +180,12 @@ public class EventsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>The event's report: the HTML the administrator composed.</summary>
-    [HttpGet("{id:guid}/report"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpGet("{id:guid}/report"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> GetReport(Guid id, CancellationToken ct) =>
         await mediator.Send(new GetEventReportQuery(id), ct) is { } report ? Ok(report) : NotFound();
 
     /// <summary>Creates the report or replaces its content (text, styles and inline images as HTML).</summary>
-    [HttpPut("{id:guid}/report"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpPut("{id:guid}/report"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> SaveReport(Guid id, SaveReportRequest r, CancellationToken ct)
     {
         await mediator.Send(new SaveEventReportCommand(id, r.Html, User.UserId()), ct);
@@ -187,7 +193,7 @@ public class EventsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>The report as a PDF, with the same content and format as the page.</summary>
-    [HttpGet("{id:guid}/report/pdf"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpGet("{id:guid}/report/pdf"), Authorize(Policy = AppClaims.CoordinatorPolicy)]
     public async Task<IActionResult> DownloadReport(Guid id, CancellationToken ct)
     {
         var pdf = await mediator.Send(new DownloadEventReportQuery(id), ct);

@@ -64,7 +64,8 @@ Frontend__BaseUrl=https://dirección-pública-del-frontend
 ## Usuarios y roles
 
 - **Súper admin** (el administrador): único rol global. Crea usuarios, los edita, los activa o desactiva, crea eventos y asigna roles.
-- **Roles por evento**: coordinador (`Coordinator`), profesor (`Teacher`), jurado (`Jury`), estudiante (`Participant`) y público (`Attendee`). Una persona puede tener varios roles en un mismo evento y roles distintos en eventos distintos; no quedan en el usuario.
+- **Roles globales**: súper admin (auditoría, usuarios, instituciones) y coordinador (`isCoordinator`: crea y gestiona todas las ferias; lo asigna el súper admin).
+- **Roles por evento**: profesor (`Teacher`), jurado (`Jury`), estudiante (`Participant`) y público (`Attendee`). Una persona puede tener varios roles en un mismo evento y roles distintos en eventos distintos; no quedan en el usuario.
 - **Estados de la cuenta**: `Pending` (creada, sin contraseña), `Active` e `Inactive` (no puede iniciar sesión y sus sesiones abiertas se cierran en menos de un minuto).
 
 Las cuentas nacen de dos formas:
@@ -104,7 +105,7 @@ Ambos scripts dan el mismo menú: iniciar/parar el servicio, listar tablas, abri
 El backend genera el QR de cada inscrito y registra la asistencia; el frontend dibuja el QR y usa la cámara.
 
 1. La persona se inscribe (`POST /api/events/{id}/registrations`). La respuesta trae `qrToken`: **ese texto es exactamente lo que debe llevar el QR** (el frontend lo dibuja). Es único por persona y por evento, y no se puede adivinar. Inscribirse de nuevo devuelve el mismo QR. La respuesta incluye también los datos básicos del perfil (`fullName`, `email`).
-2. En la puerta, el coordinador (o un profesor) del evento, o el súper admin, escanea el QR con la cámara y manda el texto leído a `POST /api/events/{id}/attendance/scan` con `{ "qrToken": "..." }`.
+2. En la puerta, un coordinador o un profesor del evento escanea el QR con la cámara y manda el texto leído a `POST /api/events/{id}/attendance/scan` con `{ "qrToken": "..." }`.
 3. La respuesta siempre es clara para la pantalla de la puerta:
 
 | `outcome` | Significa |
@@ -121,10 +122,10 @@ La respuesta incluye `attendeeName` y `enteredAt` para mostrar quién es. Dos le
 | --- | --- | --- |
 | `POST /api/events/{id}/registrations` | Con sesión | Inscribirse y obtener el QR. |
 | `GET /api/events/{id}/registrations/me` | Con sesión | Mi inscripción: `qrToken` y si ya ingresé (`enteredAt`). |
-| `GET /api/events/{id}/registrations` | Súper admin, coordinador o profesor del evento | Lista de inscritos: nombre, correo, `status` (`Registered` o `Cancelled`) y `enteredAt` si ya ingresó. |
-| `POST /api/events/{id}/attendance/scan` | Súper admin, coordinador o profesor del evento | Registrar asistencia con el QR leído. |
-| `GET /api/events/{id}/attendance/summary` | Súper admin, coordinador o profesor del evento | `registered`, `entered`, `pending` y `lastEntryAt`; el frontend lo consulta cada pocos segundos para ver la afluencia. Las inscripciones canceladas no cuentan. |
-| `GET /api/events/{id}/attendance/stream` | Súper admin, coordinador o profesor del evento | Tiempo real (SSE) de la afluencia, ver abajo. |
+| `GET /api/events/{id}/registrations` | Coordinador o profesor del evento | Lista de inscritos: nombre, correo, `status` (`Registered` o `Cancelled`) y `enteredAt` si ya ingresó. |
+| `POST /api/events/{id}/attendance/scan` | Coordinador o profesor del evento | Registrar asistencia con el QR leído. |
+| `GET /api/events/{id}/attendance/summary` | Coordinador o profesor del evento | `registered`, `entered`, `pending` y `lastEntryAt`; el frontend lo consulta cada pocos segundos para ver la afluencia. Las inscripciones canceladas no cuentan. |
+| `GET /api/events/{id}/attendance/stream` | Coordinador o profesor del evento | Tiempo real (SSE) de la afluencia, ver abajo. |
 
 ## Tiempo real (Server-Sent Events)
 
@@ -146,7 +147,7 @@ Los mensajes se publican **después de guardar** en la base de datos. El reparto
 
 **Archivos (HU-010).** `POST /api/works/{id}/artifacts/file` recibe un formulario `multipart/form-data` con `type` y `file`. Se valida el formato (PDF), el tamaño (10 MB), que el trabajo sea borrador y que no haya pasado el plazo; el archivo se guarda en disco y queda como una versión nueva del artefacto. La carpeta se define con `Storage:Path` (por defecto `uploads/`, ignorada por git). Los enlaces siguen entrando por `POST /api/works/{id}/artifacts`.
 
-**Descargar un archivo.** El `fileUrl` de un artefacto subido (`/api/works/{id}/files/{fileId}`) se abre con `GET` y descarga el PDF. Pueden hacerlo el autor, el profesor que revisa el trabajo, los coordinadores del evento al que pertenece, el jurado asignado a ese trabajo y el súper admin. Ser jurado del evento no basta: tiene que estar asignado al trabajo. Cualquier otra persona recibe 404, igual que si el archivo no existiera, y sin sesión responde 401.
+**Descargar un archivo.** El `fileUrl` de un artefacto subido (`/api/works/{id}/files/{fileId}`) se abre con `GET` y descarga el PDF. Pueden hacerlo el autor, el profesor que revisa el trabajo, los coordinadores y, si el trabajo ya fue aprobado, los jurados de su feria. Cualquier otra persona recibe 404, igual que si el archivo no existiera, y sin sesión responde 401.
 
 **Etapas de la feria (T-13).** Las fechas de la feria (`startDate` y `endDate` en `GET /api/events`) se calculan de su línea de tiempo: el inicio más temprano y el fin más tardío de las etapas con fechas que no se han quitado, o `null` si ninguna las tiene; el listado se ordena por `startDate`. `POST /api/events` acepta `stages` opcional (`[{ "type": "Call", "startDate": ..., "endDate": ... }]`) y guarda esas etapas con la feria; un tipo repetido o desconocido responde 400. `GET /api/events/{id}/stages` lo puede leer cualquier persona con sesión: lista las etapas de la línea de tiempo, ordenadas por fecha de inicio (las que no tienen fechas van al final): `type` (`Configuration`, `Call`, `Nomination`, `Reception`, `Admission`, `Registration`, `Evaluation`, `Results`, `Publication`), `order` (su posición en esa secuencia, de 1 a 9), `status` (`Scheduled` antes de empezar o sin fechas, `Open` desde `startDate` hasta `endDate` sin incluirlo, `Closed` desde `endDate`; se calcula con la hora actual en UTC al consultar), `startDate` y `endDate` en UTC (`null` si no tiene). Lo demás es solo del súper admin. `PATCH /api/events/{id}/stages/{type}` cambia solo las fechas que se envían (`{ "startDate": ... }`, `{ "endDate": ... }` o ambas) de una etapa que está en la línea de tiempo; si la etapa no tiene fechas, hay que enviar las dos. Las etapas quitadas no aparecen; 404 si la feria no existe. `PUT /api/events/{id}/stages/{type}` agrega o reprograma una etapa (`{ "startDate": ..., "endDate": ... }`; envíe siempre la zona, `Z` o un desfase como `-05:00`, porque una fecha sin zona se toma como hora del servidor) y vuelve a poner en la línea de tiempo una que se quitó. `DELETE /api/events/{id}/stages/{type}` la quita de la línea de tiempo: no la borra, queda deshabilitada y pierde sus fechas (400 si no está en la línea de tiempo). Una feria publicada conserva al menos una etapa activa, y las de una feria cerrada no se cambian. Quitar la recepción elimina el plazo de entrega. El backend no valida que las etapas no se solapen: eso lo muestra el frontend.
 
@@ -195,8 +196,8 @@ Cada evento puede definir una lista de preguntas (hasta 20, de 300 caracteres) q
 
 | Método y ruta | Quién | Para |
 | --- | --- | --- |
-| `GET /api/events/{id}/evaluation` | Súper admin, coordinador o profesor del evento | Preguntas del evento (lista vacía si no hay), si se pueden editar y cuántas evaluaciones hay. |
-| `PUT /api/events/{id}/evaluation` | Súper admin, coordinador o profesor del evento | Reemplazar la lista completa; el orden del arreglo es el orden de las preguntas (`id: null` = pregunta nueva). |
+| `GET /api/events/{id}/evaluation` | Coordinador o profesor del evento | Preguntas del evento (lista vacía si no hay), si se pueden editar y cuántas evaluaciones hay. |
+| `PUT /api/events/{id}/evaluation` | Coordinador o profesor del evento | Reemplazar la lista completa; el orden del arreglo es el orden de las preguntas (`id: null` = pregunta nueva). |
 | `GET /api/evaluations/pending` | Con sesión | Eventos cerrados a los que asistió la persona, con preguntas y los trabajos que puede evaluar (`answered`). |
 | `GET` · `PUT /api/events/{id}/evaluation/works/{workId}/answers/me` | Quien asistió | Ver o guardar las respuestas propias sobre un trabajo. No se puede evaluar el trabajo propio. |
 

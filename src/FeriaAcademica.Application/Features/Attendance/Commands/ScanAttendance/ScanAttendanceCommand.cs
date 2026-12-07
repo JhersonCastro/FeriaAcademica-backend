@@ -3,7 +3,7 @@ using Mediator;
 namespace FeriaAcademica.Application.Features.Attendance.Commands.ScanAttendance;
 
 /// <summary>Someone at the door scans a QR code: <paramref name="QrToken"/> is the content the frontend read from it.</summary>
-public sealed record ScanAttendanceCommand(Guid EventId, string QrToken, Guid ActorId, bool ActorIsSuperAdmin) : ICommand<ScanResultDto>;
+public sealed record ScanAttendanceCommand(Guid EventId, string QrToken, Guid ActorId, bool ActorIsCoordinator) : ICommand<ScanResultDto>;
 
 public enum ScanOutcome { Valid, AlreadyEntered, Invalid }
 

@@ -40,6 +40,19 @@ public sealed class EventStage : Entity
         return now < end ? StageStatus.Open : StageStatus.Closed;
     }
 
+    public static readonly TimeSpan LongestNotice = TimeSpan.FromDays(3);
+
+    /// <summary>
+    /// True during the last stretch of an open stage: three days, or half of the stage when it is shorter than six days,
+    /// so a short stage is not announced as closing the moment it opens.
+    /// </summary>
+    public bool IsClosingSoon(DateTime now)
+    {
+        if (StatusAt(now) != StageStatus.Open) return false;
+        var half = (EndDate!.Value - StartDate!.Value) / 2;
+        return EndDate.Value - now <= (half < LongestNotice ? half : LongestNotice);
+    }
+
     /// <summary>Scheduling a disabled stage puts it back in the timeline.</summary>
     internal void Schedule(DateTime startDate, DateTime endDate)
     {

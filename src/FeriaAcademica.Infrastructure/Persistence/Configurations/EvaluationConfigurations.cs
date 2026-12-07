@@ -1,3 +1,4 @@
+using FeriaAcademica.Domain.Audit;
 using FeriaAcademica.Domain.Evaluation;
 using FeriaAcademica.Domain.Events;
 using FeriaAcademica.Domain.Works;
@@ -51,5 +52,28 @@ internal sealed class WorkResultConfiguration : IEntityTypeConfiguration<WorkRes
         b.ToTable("WorkResults");
         b.HasKey(x => x.WorkId);
         b.HasOne<Work>().WithOne().HasForeignKey<WorkResult>(x => x.WorkId);
+    }
+}
+
+internal sealed class JuryScoreConfiguration : IEntityTypeConfiguration<JuryScore>
+{
+    public void Configure(EntityTypeBuilder<JuryScore> b)
+    {
+        b.ToTable("JuryScores", t => t.HasCheckConstraint("CK_JuryScores_Score", "\"Score\" BETWEEN 1 AND 10"));
+        b.HasOne<Work>().WithMany().HasForeignKey(x => x.WorkId);
+        b.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.JuryId);
+        b.HasIndex(x => new { x.WorkId, x.JuryId }).IsUnique();
+    }
+}
+
+internal sealed class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
+{
+    public void Configure(EntityTypeBuilder<AuditLog> b)
+    {
+        b.ToTable("AuditLogs");
+        b.Property(x => x.Method).HasMaxLength(10).IsRequired();
+        b.Property(x => x.Route).HasMaxLength(200).IsRequired();
+        b.Property(x => x.Resource).HasMaxLength(60).IsRequired();
+        b.HasIndex(x => x.At);
     }
 }

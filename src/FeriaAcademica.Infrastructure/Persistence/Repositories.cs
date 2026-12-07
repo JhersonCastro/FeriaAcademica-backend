@@ -1,3 +1,9 @@
+using FeriaAcademica.Domain.Users;
+using FeriaAcademica.Domain.Audit;
+using FeriaAcademica.Application.Features.Notifications.Commands.NotifyClosingStages;
+using FeriaAcademica.Application.Features.Jury.Queries.ListJuryWorks;
+using FeriaAcademica.Application.Features.Events.Queries.GetEventDashboard;
+using FeriaAcademica.Application.Features.Audit.Queries.ListAuditLogs;
 using FeriaAcademica.Application.Features.Attendance.Queries.GetAttendanceSummary;
 using FeriaAcademica.Application.Features.Certificates.Queries.ListMyCertificates;
 using FeriaAcademica.Application.Features.Events.Queries.GetEventReport;
@@ -141,7 +147,7 @@ internal sealed class UserReadModel(AppDbContext db) : IUserReadModel, IUserList
             .OrderBy(x => x.Name)
             .ToListAsync(ct);
 
-        return new UserDto(u.Id, u.Email!, u.FullName, u.PhoneNumber, u.BirthDate, u.GuardianName, u.GuardianEmail, u.IsSuperAdmin,
+        return new UserDto(u.Id, u.Email!, u.FullName, u.PhoneNumber, u.BirthDate, u.GuardianName, u.GuardianEmail, u.IsSuperAdmin, u.IsCoordinator,
             u.Status.ToString(), u.CreatedAt, roles.Select(r => new EventRoleDto(r.EventId, r.Name, r.Role.ToString())).ToList());
     }
 
@@ -154,13 +160,14 @@ internal sealed class UserReadModel(AppDbContext db) : IUserReadModel, IUserList
             query = query.Where(u => EF.Functions.ILike(u.FullName, pattern) || EF.Functions.ILike(u.Email!, pattern));
         }
         if (filter.SuperAdminsOnly) query = query.Where(u => u.IsSuperAdmin);
-        if (filter.Role is { } role) query = query.Where(u => db.RoleAssignments.Any(r => r.UserId == u.Id && r.Role == role));
+        if (filter.Role == EventRole.Coordinator) query = query.Where(u => u.IsCoordinator);
+        else if (filter.Role is { } role) query = query.Where(u => db.RoleAssignments.Any(r => r.UserId == u.Id && r.Role == role));
         if (filter.Status is { } status) query = query.Where(u => u.Status == status);
 
         var total = await query.CountAsync(ct);
         var rows = await query.OrderBy(u => u.FullName).ThenBy(u => u.Email)
             .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(u => new { u.Id, u.Email, u.FullName, u.IsSuperAdmin, u.Status })
+            .Select(u => new { u.Id, u.Email, u.FullName, u.IsSuperAdmin, u.IsCoordinator, u.Status })
             .ToListAsync(ct);
 
         // Roles of the users on this page only, in one query (no correlated subquery per row).
@@ -168,7 +175,7 @@ internal sealed class UserReadModel(AppDbContext db) : IUserReadModel, IUserList
         var roles = (await db.RoleAssignments.AsNoTracking().Where(r => ids.Contains(r.UserId)).Select(r => new { r.UserId, r.Role }).Distinct().ToListAsync(ct))
             .ToLookup(r => r.UserId, r => r.Role.ToString());
 
-        var items = rows.Select(u => new UserSummaryDto(u.Id, u.Email!, u.FullName, u.IsSuperAdmin, u.Status.ToString(), roles[u.Id].Order().ToList())).ToList();
+        var items = rows.Select(u => new UserSummaryDto(u.Id, u.Email!, u.FullName, u.IsSuperAdmin, u.IsCoordinator, u.Status.ToString(), roles[u.Id].Order().ToList())).ToList();
         return new PagedResult<UserSummaryDto>(items, page, pageSize, total);
     }
 }
@@ -407,7 +414,7 @@ internal sealed class AssignedWorkReadModel(AppDbContext db) : IAssignedWorkRead
 
 internal sealed class WorkFileReadModel(AppDbContext db) : IWorkFileReadModel
 {
-    public async Task<WorkFileInfo?> FindAsync(Guid workId, string fileUrl, Guid userId, CancellationToken ct)
+    public async Task<WorkFileInfo?> FindAsync(Guid workId, string fileUrl, CancellationToken ct)
     {
         var row = await (
                 from a in db.Artifacts.AsNoTracking()
@@ -417,11 +424,11 @@ internal sealed class WorkFileReadModel(AppDbContext db) : IWorkFileReadModel
                 select new
                 {
                     a.Type, a.Version, a.FileName, p.EventId, AuthorId = p.UserId, ReviewerId = w.ProfessorId,
-                    IsAssignedJury = db.JuryAssignments.Any(j => j.WorkId == w.Id && j.JuryId == userId),
+                    w.Status,
                 })
             .FirstOrDefaultAsync(ct);
 
-        return row is null ? null : new WorkFileInfo(row.Type.ToString(), row.Version, row.FileName, row.EventId, row.AuthorId, row.ReviewerId, row.IsAssignedJury);
+        return row is null ? null : new WorkFileInfo(row.Type.ToString(), row.Version, row.FileName, row.EventId, row.AuthorId, row.ReviewerId, row.Status is WorkStatus.Admitted or WorkStatus.Evaluated);
     }
 }
 
@@ -669,4 +676,132 @@ internal sealed class EvaluationReadModel(AppDbContext db) : IEvaluationReadMode
         return new MyWorkAnswersDto(eventId, work.EventName, workId, work.Title, work.Summary, await QuestionsAsync(eventId, ct), answers,
             rows.Count == 0 ? null : rows.Max(r => r.At));
     }
+}
+
+internal sealed class JuryScoreRepository(AppDbContext db) : IJuryScoreRepository
+{
+    public Task<JuryScore?> GetAsync(Guid workId, Guid juryId, CancellationToken ct) =>
+        db.JuryScores.FirstOrDefaultAsync(s => s.WorkId == workId && s.JuryId == juryId, ct);
+
+    public async Task AddAsync(JuryScore score, CancellationToken ct) => await db.JuryScores.AddAsync(score, ct);
+}
+
+internal sealed class JuryReadModel(AppDbContext db) : IJuryReadModel
+{
+    public async Task<IReadOnlyList<JuryWorkDto>> ListAsync(Guid eventId, Guid juryId, CancellationToken ct)
+    {
+        var rows = await (
+                from w in db.Works.AsNoTracking()
+                join p in db.Participations on w.ParticipationId equals p.Id
+                join u in db.Users on p.UserId equals u.Id
+                where p.EventId == eventId && (w.Status == WorkStatus.Admitted || w.Status == WorkStatus.Evaluated)
+                orderby w.Title
+                select new
+                {
+                    w.Id, w.Title, w.Summary, w.CurrentAttempt, AuthorId = p.UserId, u.FullName,
+                    MyScore = db.JuryScores.Where(s => s.WorkId == w.Id && s.JuryId == juryId).Select(s => (int?)s.Score).FirstOrDefault(),
+                    Artifacts = w.Artifacts.Select(a => new ArtifactDto(a.Id, a.Type.ToString(), a.Version, a.Attempt, a.FileUrl, a.LinkUrl, a.UploadedAt, a.FileName, a.SizeBytes, a.IsFinal)).ToList(),
+                })
+            .ToListAsync(ct);
+
+        return rows.Select(r => new JuryWorkDto(r.Id, r.Title, r.Summary, r.FullName, r.AuthorId == juryId, r.MyScore,
+            r.Artifacts.Where(a => a.Attempt == r.CurrentAttempt || a.IsFinal).OrderBy(a => a.Type).ThenBy(a => a.Version).ToList())).ToList();
+    }
+}
+
+internal sealed class DashboardReadModel(AppDbContext db) : IDashboardReadModel
+{
+    public async Task<DashboardData> GetAsync(Guid eventId, CancellationToken ct)
+    {
+        var works = await (
+                from w in db.Works.AsNoTracking()
+                join p in db.Participations on w.ParticipationId equals p.Id
+                join u in db.Users on p.UserId equals u.Id
+                where p.EventId == eventId && (w.Status == WorkStatus.Admitted || w.Status == WorkStatus.Evaluated)
+                select new { w.Id, w.Title, u.FullName, w.SubmittedAt })
+            .ToListAsync(ct);
+        var ids = works.Select(w => w.Id).ToList();
+        var scores = (await db.JuryScores.AsNoTracking().Where(s => ids.Contains(s.WorkId)).Select(s => new { s.WorkId, s.Score }).ToListAsync(ct))
+            .ToLookup(s => s.WorkId, s => s.Score);
+
+        var questions = await db.Criteria.AsNoTracking()
+            .Where(c => db.Instruments.Any(i => i.Id == c.InstrumentId && i.EventId == eventId && i.IsCurrent))
+            .OrderBy(c => c.Order)
+            .Select(c => new DashboardQuestion(c.Id, c.Type, c.Text, c.ScaleMin, c.ScaleMax))
+            .ToListAsync(ct);
+        var questionIds = questions.Select(q => q.Id).ToList();
+        var answers = await db.Responses.AsNoTracking()
+            .Where(r => questionIds.Contains(r.CriterionId) && ids.Contains(r.WorkId))
+            .OrderBy(r => r.At)
+            .Select(r => new DashboardAnswer(r.CriterionId, r.WorkId, r.EvaluatorId, r.Value, r.Comment))
+            .ToListAsync(ct);
+
+        var certificates = await db.Certificates.AsNoTracking().Where(c => c.EventId == eventId)
+            .GroupBy(c => c.Type).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
+        int Count(CertificateType type) => certificates.FirstOrDefault(c => c.Key == type)?.Count ?? 0;
+
+        return new DashboardData(
+            works.Select(w => new DashboardWork(w.Id, w.Title, w.FullName, w.SubmittedAt, scores[w.Id].ToList())).ToList(),
+            questions, answers,
+            new CertificateCountsDto(Count(CertificateType.Attendance), Count(CertificateType.Participation), Count(CertificateType.Recognition), certificates.Sum(c => c.Count)));
+    }
+}
+
+internal sealed class AuditLogRepository(AppDbContext db) : IAuditLogRepository
+{
+    public async Task AddAsync(AuditLog entry, CancellationToken ct) => await db.AuditLogs.AddAsync(entry, ct);
+}
+
+internal sealed class AuditReadModel(AppDbContext db) : IAuditReadModel
+{
+    public async Task<PagedResult<AuditLogDto>> ListAsync(AuditFilter filter, int page, int pageSize, CancellationToken ct)
+    {
+        var query = db.AuditLogs.AsNoTracking();
+        if (filter.UserId is { } userId) query = query.Where(l => l.UserId == userId);
+        if (!string.IsNullOrWhiteSpace(filter.Resource)) query = query.Where(l => l.Resource == filter.Resource);
+        if (!string.IsNullOrWhiteSpace(filter.Method))
+        {
+            var method = filter.Method.ToUpperInvariant();
+            query = query.Where(l => l.Method == method);
+        }
+        if (filter.From is { } from) query = query.Where(l => l.At >= from);
+        if (filter.To is { } to) query = query.Where(l => l.At <= to);
+
+        var total = await query.CountAsync(ct);
+        var items = await query.OrderByDescending(l => l.At).Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(l => new AuditLogDto(l.Id, l.At, l.UserId, db.Users.Where(u => u.Id == l.UserId).Select(u => u.FullName).FirstOrDefault(),
+                l.Method, l.Route, l.Resource, l.ResourceId, l.StatusCode))
+            .ToListAsync(ct);
+        return new PagedResult<AuditLogDto>(items, page, pageSize, total);
+    }
+}
+
+internal sealed class StageReminderReadModel(AppDbContext db) : IStageReminderReadModel
+{
+    public async Task<IReadOnlyList<AcademicEvent>> ListRunningAsync(CancellationToken ct) =>
+        await db.Events.AsNoTracking().Include(e => e.Stages)
+            .Where(e => e.Status == EventStatus.Configuration || e.Status == EventStatus.Published || e.Status == EventStatus.InProgress)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Guid>> RecipientsAsync(Guid eventId, StageType stage, bool published, CancellationToken ct)
+    {
+        EventRole? role = !published ? null : stage switch
+        {
+            StageType.Call or StageType.Admission => EventRole.Teacher,
+            StageType.Nomination or StageType.Reception => EventRole.Participant,
+            StageType.Registration => EventRole.Attendee,
+            StageType.Evaluation => EventRole.Jury,
+            _ => null,
+        };
+        if (role is null)
+            return await db.Users.Where(u => u.IsCoordinator && u.Status == UserStatus.Active).Select(u => u.Id).ToListAsync(ct);
+
+        var people = await db.RoleAssignments.Where(r => r.EventId == eventId && r.Role == role).Select(r => r.UserId).ToListAsync(ct);
+        if (stage == StageType.Evaluation)
+            people.AddRange(await db.Registrations.Where(r => r.EventId == eventId && r.Status != RegistrationStatus.Cancelled).Select(r => r.UserId).ToListAsync(ct));
+        return people.Distinct().ToList();
+    }
+
+    public async Task<IReadOnlyList<Guid>> NotifiedAsync(Guid eventId, string type, string message, CancellationToken ct) =>
+        await db.Notifications.Where(n => n.EventId == eventId && n.Type == type && n.Message == message).Select(n => n.UserId).ToListAsync(ct);
 }

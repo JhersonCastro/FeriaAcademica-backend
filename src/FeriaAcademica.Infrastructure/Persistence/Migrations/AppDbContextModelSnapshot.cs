@@ -22,6 +22,45 @@ namespace FeriaAcademica.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("FeriaAcademica.Domain.Audit.AuditLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Resource")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid?>("ResourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Route")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("StatusCode")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.ToTable("AuditLogs", (string)null);
+                });
+
             modelBuilder.Entity("FeriaAcademica.Domain.Evaluation.Criterion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -103,6 +142,36 @@ namespace FeriaAcademica.Infrastructure.Persistence.Migrations
                     b.HasIndex("EventId");
 
                     b.ToTable("Instruments", (string)null);
+                });
+
+            modelBuilder.Entity("FeriaAcademica.Domain.Evaluation.JuryScore", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JuryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Score")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("WorkId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JuryId");
+
+                    b.HasIndex("WorkId", "JuryId")
+                        .IsUnique();
+
+                    b.ToTable("JuryScores", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_JuryScores_Score", "\"Score\" BETWEEN 1 AND 10");
+                        });
                 });
 
             modelBuilder.Entity("FeriaAcademica.Domain.Evaluation.Response", b =>
@@ -967,6 +1036,9 @@ namespace FeriaAcademica.Infrastructure.Persistence.Migrations
                     b.Property<string>("GuardianName")
                         .HasColumnType("text");
 
+                    b.Property<bool>("IsCoordinator")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsSuperAdmin")
                         .HasColumnType("boolean");
 
@@ -1164,6 +1236,21 @@ namespace FeriaAcademica.Infrastructure.Persistence.Migrations
                     b.HasOne("FeriaAcademica.Domain.Events.AcademicEvent", null)
                         .WithMany()
                         .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FeriaAcademica.Domain.Evaluation.JuryScore", b =>
+                {
+                    b.HasOne("FeriaAcademica.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("JuryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FeriaAcademica.Domain.Works.Work", null)
+                        .WithMany()
+                        .HasForeignKey("WorkId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

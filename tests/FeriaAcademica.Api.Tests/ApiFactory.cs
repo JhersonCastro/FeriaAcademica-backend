@@ -17,6 +17,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace FeriaAcademica.Api.Tests;
 
@@ -49,6 +50,7 @@ public class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("SuperAdmin:Email", AdminEmail);
         builder.UseSetting("SuperAdmin:Password", Password);
         builder.UseSetting("SuperAdmin:FullName", "Administración");
+        builder.UseSetting("Reminders:Enabled", "false");   // the tests run the reminder command themselves
         builder.UseSetting("https_port", "443");   // the test server has no HTTPS endpoint from which the redirect could learn it
         builder.UseSetting("Storage:Path", _storagePath);   // uploaded files go to a temporary folder, removed on dispose
 
@@ -67,6 +69,17 @@ public class ApiFactory : WebApplicationFactory<Program>
             using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
             db.Database.EnsureCreated();
         });
+    }
+
+    // Most tests manage fairs with the seeded admin; the split between both global roles has its own tests.
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        var host = base.CreateHost(builder);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Users.Single(u => u.Email == AdminEmail).IsCoordinator = true;
+        db.SaveChanges();
+        return host;
     }
 
     /// <summary>A client that keeps the session cookie (the API only sends it over HTTPS outside Development).</summary>
@@ -101,6 +114,7 @@ public class ApiFactory : WebApplicationFactory<Program>
     public Task GiveRoleAsync(Guid eventId, Guid userId, EventRole role) => Arrange(async (db, _) =>
     {
         db.Add(RoleAssignment.Create(userId, eventId, role));
+        if (role == EventRole.Coordinator) (await db.Users.SingleAsync(u => u.Id == userId)).IsCoordinator = true;
         await db.SaveChangesAsync();
         return 0;
     });

@@ -59,10 +59,10 @@ public class WorksController(IMediator mediator) : ControllerBase
         return Created($"/api/works/{id}", artifact);
     }
 
-    /// <summary>Downloads a file uploaded to the work (the <c>fileUrl</c> of its artifact); only its author, its reviewer and the super admin can. Anyone else gets 404.</summary>
+    /// <summary>Downloads a file uploaded to the work (the <c>fileUrl</c> of its artifact); only its author, its reviewer, a coordinator and the jury of the fair can. Anyone else gets 404.</summary>
     [HttpGet("{id:guid}/files/{fileId:guid}")]
     public async Task<IActionResult> DownloadFile(Guid id, Guid fileId, CancellationToken ct) =>
-        await mediator.Send(new DownloadWorkFileQuery(id, fileId, UserId, User.IsSuperAdmin()), ct) is { } file
+        await mediator.Send(new DownloadWorkFileQuery(id, fileId, UserId, User.IsCoordinator()), ct) is { } file
             ? File(file.Content, file.ContentType, file.FileName)
             : NotFound();
 

@@ -110,28 +110,28 @@ public class AttendanceTests
 
     [Fact]
     public void The_super_admin_can_manage_attendance() =>
-        AttendancePolicy.EnsureCanManage(isSuperAdmin: true, []);
+        AttendancePolicy.EnsureCanManage(isCoordinator: true, []);
 
     [Theory]
-    [InlineData(EventRole.Coordinator)]
-    [InlineData(EventRole.Teacher)]
-    public void Coordinators_and_teachers_of_the_event_can_manage_attendance(EventRole role) =>
-        AttendancePolicy.EnsureCanManage(isSuperAdmin: false, [role]);
+    [InlineData(true, EventRole.Attendee)]
+    [InlineData(false, EventRole.Teacher)]
+    public void Coordinators_and_teachers_of_the_event_can_manage_attendance(bool isCoordinator, EventRole role) =>
+        AttendancePolicy.EnsureCanManage(isCoordinator, [role]);
 
     [Theory]
     [InlineData(EventRole.Jury)]
     [InlineData(EventRole.Participant)]
     [InlineData(EventRole.Attendee)]
     public void Other_roles_cannot_manage_attendance(EventRole role) =>
-        Assert.Throws<DomainException>(() => AttendancePolicy.EnsureCanManage(isSuperAdmin: false, [role]));
+        Assert.Throws<DomainException>(() => AttendancePolicy.EnsureCanManage(isCoordinator: false, [role]));
 
     [Fact]
     public void Someone_without_a_role_in_the_event_cannot_manage_attendance() =>
-        Assert.Throws<DomainException>(() => AttendancePolicy.EnsureCanManage(isSuperAdmin: false, []));
+        Assert.Throws<DomainException>(() => AttendancePolicy.EnsureCanManage(isCoordinator: false, []));
 
     [Fact]
     public void A_role_held_alongside_others_is_enough() =>
-        AttendancePolicy.EnsureCanManage(isSuperAdmin: false, [EventRole.Participant, EventRole.Teacher]);
+        AttendancePolicy.EnsureCanManage(isCoordinator: false, [EventRole.Participant, EventRole.Teacher]);
 
     // ---- When the event accepts registrations and attendance ----
 

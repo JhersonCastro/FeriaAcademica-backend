@@ -12,7 +12,7 @@ internal sealed class SaveEventEvaluationHandler(IAcademicEventRepository events
     public async ValueTask<Unit> Handle(SaveEventEvaluationCommand c, CancellationToken ct)
     {
         var academicEvent = await events.GetAsync(c.EventId, ct) ?? throw new DomainException("Event not found.");
-        EvaluationPolicy.EnsureCanManage(c.ActorIsSuperAdmin, await roles.GetRolesAsync(c.ActorId, c.EventId, ct));
+        EvaluationPolicy.EnsureCanManage(c.ActorIsCoordinator, await roles.GetRolesAsync(c.ActorId, c.EventId, ct));
 
         var instrument = await evaluations.GetByEventAsync(c.EventId, ct);
         if (instrument is null)

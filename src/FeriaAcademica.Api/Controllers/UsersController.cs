@@ -1,6 +1,7 @@
 using FeriaAcademica.Application.Features.Users.Commands.ActivateUser;
 using FeriaAcademica.Application.Features.Users.Commands.CreateUser;
 using FeriaAcademica.Application.Features.Users.Commands.DeactivateUser;
+using FeriaAcademica.Application.Features.Users.Commands.SetCoordinator;
 using FeriaAcademica.Application.Features.Users.Commands.UpdateMyProfile;
 using FeriaAcademica.Application.Features.Users.Commands.UpdateUser;
 using FeriaAcademica.Application.Features.Users.Queries.GetUser;
@@ -28,10 +29,20 @@ public class UsersController(IMediator mediator) : ControllerBase
         return NoContent();
     }
 
+    public sealed record CoordinatorRequest(bool IsCoordinator);
+
+    /// <summary>Super admin: gives or takes the global coordinator role. The user's open sessions end.</summary>
+    [HttpPut("{id:guid}/coordinator"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    public async Task<IActionResult> SetCoordinator(Guid id, CoordinatorRequest r, CancellationToken ct)
+    {
+        await mediator.Send(new SetCoordinatorCommand(id, r.IsCoordinator), ct);
+        return NoContent();
+    }
+
     // ---- Super admin ----
 
     /// <summary><paramref name="role"/>: SuperAdmin or an event role. <paramref name="status"/>: Pending, Active or Inactive.</summary>
-    [HttpGet, Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    [HttpGet, Authorize(Policy = AppClaims.StaffPolicy)]
     public async Task<PagedResult<UserSummaryDto>> List(string? search, string? role, string? status, CancellationToken ct, int page = 1, int pageSize = 20) =>
         await mediator.Send(new ListUsersQuery(search, role, status, page, pageSize), ct);
 

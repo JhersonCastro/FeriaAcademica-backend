@@ -23,6 +23,9 @@ public interface IUserAccounts
     /// <summary>Deactivating also invalidates the sessions the user has open.</summary>
     Task SetStatusAsync(Guid id, UserStatus status, CancellationToken ct);
 
+    /// <summary>Gives or takes the global coordinator role; the user has to sign in again.</summary>
+    Task SetCoordinatorAsync(Guid id, bool isCoordinator, CancellationToken ct);
+
     Task<string> GeneratePasswordTokenAsync(Guid id, CancellationToken ct);
 
     /// <summary>Throws if the token is invalid or expired, or the password does not meet the policy.</summary>

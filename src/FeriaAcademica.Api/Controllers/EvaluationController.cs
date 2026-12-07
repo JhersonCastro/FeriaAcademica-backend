@@ -22,17 +22,17 @@ public class EvaluationController(IMediator mediator) : ControllerBase
     public sealed record AnswerRequest(Guid QuestionId, double? Value, string? Text);
     public sealed record SaveAnswersRequest(IReadOnlyList<AnswerRequest>? Answers);
 
-    /// <summary>The event's questions (an empty list when none were defined). Super admin, coordinators and teachers of the event.</summary>
+    /// <summary>The event's questions (an empty list when none were defined). Coordinators and teachers of the event.</summary>
     [HttpGet("events/{eventId:guid}/evaluation")]
     public async Task<IActionResult> Get(Guid eventId, CancellationToken ct) =>
-        await mediator.Send(new GetEventEvaluationQuery(eventId, User.UserId(), User.IsSuperAdmin()), ct) is { } evaluation ? Ok(evaluation) : NotFound();
+        await mediator.Send(new GetEventEvaluationQuery(eventId, User.UserId(), User.IsCoordinator()), ct) is { } evaluation ? Ok(evaluation) : NotFound();
 
     /// <summary>Replaces the whole list of questions, in order. Allowed until somebody answers.</summary>
     [HttpPut("events/{eventId:guid}/evaluation")]
     public async Task<IActionResult> Save(Guid eventId, SaveEvaluationRequest r, CancellationToken ct)
     {
         var questions = (r.Questions ?? []).Select(q => new QuestionDraft(q.Id, q.Type, q.Text ?? "", q.ScaleMin, q.ScaleMax)).ToList();
-        await mediator.Send(new SaveEventEvaluationCommand(eventId, User.UserId(), User.IsSuperAdmin(), questions), ct);
+        await mediator.Send(new SaveEventEvaluationCommand(eventId, User.UserId(), User.IsCoordinator(), questions), ct);
         return NoContent();
     }
 

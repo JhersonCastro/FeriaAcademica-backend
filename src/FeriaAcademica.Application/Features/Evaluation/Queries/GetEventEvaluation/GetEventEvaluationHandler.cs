@@ -8,7 +8,7 @@ internal sealed class GetEventEvaluationHandler(IRoleAssignmentRepository roles,
 {
     public async ValueTask<EventEvaluationDto?> Handle(GetEventEvaluationQuery q, CancellationToken ct)
     {
-        EvaluationPolicy.EnsureCanManage(q.ActorIsSuperAdmin, await roles.GetRolesAsync(q.ActorId, q.EventId, ct));
+        EvaluationPolicy.EnsureCanManage(q.ActorIsCoordinator, await roles.GetRolesAsync(q.ActorId, q.EventId, ct));
         return await readModel.GetEventEvaluationAsync(q.EventId, ct);
     }
 }
