@@ -21,6 +21,7 @@ internal sealed class SubmitWorkHandler(IWorkRepository works, IParticipationRep
         participation.EnsureOwnedBy(c.ActorId);
         var academicEvent = await events.GetAsync(participation.EventId, ct) ?? throw new DomainException("Event not found.");
         var now = DateTime.UtcNow;
+        academicEvent.EnsureAcceptsWorks(now);
         work.Submit(c.ActorId, now, academicEvent.SubmissionDeadline);
         // The reviewer is told about a first submission and about every corrected version (the attempt grows each time a work is sent back).
         var text = work.CurrentAttempt > 1 ? $"A corrected version of \"{work.Title}\" was submitted for your review." : $"The work \"{work.Title}\" was submitted for your review.";

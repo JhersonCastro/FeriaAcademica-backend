@@ -229,6 +229,40 @@ namespace FeriaAcademica.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("FeriaAcademica.Domain.Events.CertificateTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SignerName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("SignerRole")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventId")
+                        .IsUnique();
+
+                    b.ToTable("CertificateTemplates", (string)null);
+                });
+
             modelBuilder.Entity("FeriaAcademica.Domain.Events.EventReport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1182,6 +1216,15 @@ namespace FeriaAcademica.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("TemplateId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("FeriaAcademica.Domain.Events.CertificateTemplate", b =>
+                {
+                    b.HasOne("FeriaAcademica.Domain.Events.AcademicEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FeriaAcademica.Domain.Events.EventReport", b =>

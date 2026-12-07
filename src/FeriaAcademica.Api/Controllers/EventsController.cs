@@ -1,13 +1,18 @@
+using FeriaAcademica.Application.Features.Events.Commands.ArchiveEvent;
 using FeriaAcademica.Application.Features.Events.Commands.AssignEventRole;
+using FeriaAcademica.Application.Features.Events.Commands.CancelEvent;
 using FeriaAcademica.Application.Features.Events.Commands.CloseEvent;
 using FeriaAcademica.Application.Features.Events.Commands.CreateEvent;
 using FeriaAcademica.Application.Features.Events.Commands.PublishEvent;
 using FeriaAcademica.Application.Features.Events.Commands.RemoveEventStage;
 using FeriaAcademica.Application.Features.Events.Commands.RescheduleEventStage;
+using FeriaAcademica.Application.Features.Events.Commands.SaveCertificateTemplate;
 using FeriaAcademica.Application.Features.Events.Commands.SaveEventReport;
 using FeriaAcademica.Application.Features.Events.Commands.ScheduleEventStage;
+using FeriaAcademica.Application.Features.Events.Commands.ScheduleEventStages;
 using FeriaAcademica.Application.Features.Events.Commands.SetEventCapacity;
 using FeriaAcademica.Application.Features.Events.Queries.DownloadEventReport;
+using FeriaAcademica.Application.Features.Events.Queries.GetCertificateTemplate;
 using FeriaAcademica.Application.Features.Events.Queries.GetEventReport;
 using FeriaAcademica.Application.Features.Events.Queries.GetEventSummary;
 using FeriaAcademica.Application.Features.Events.Queries.GetMyParticipation;
@@ -17,6 +22,7 @@ using FeriaAcademica.Application.Features.Events.Queries.ListEventStages;
 using FeriaAcademica.Application.Features.Invitations.Commands.SendInvitation;
 using FeriaAcademica.Domain.Events;
 using FeriaAcademica.Infrastructure.Identity;
+using System.Text.Json.Serialization;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -30,9 +36,13 @@ public class EventsController(IMediator mediator) : ControllerBase
     public sealed record CreateEventRequest(Guid InstitutionId, string Name, int? Capacity = null, IReadOnlyList<NewEventStage>? Stages = null);
     public sealed record SetCapacityRequest(int? Capacity);
     public sealed record ScheduleStageRequest(DateTime StartDate, DateTime EndDate);
+    public sealed record StageChangeRequest([property: JsonConverter(typeof(JsonStringEnumConverter))] StageType Type, DateTime StartDate, DateTime EndDate);
+    public sealed record ScheduleStagesRequest(IReadOnlyList<StageChangeRequest>? Stages);
+    public sealed record CancelRequest(string? Reason);
     public sealed record EditStageRequest(DateTime? StartDate, DateTime? EndDate);
     public sealed record AssignRoleRequest(Guid UserId, string Role);
     public sealed record InviteRequest(string Email, string Role);
+    public sealed record CertificateTemplateRequest(string? Title, string? Body, string? SignerName, string? SignerRole);
     public sealed record SaveReportRequest(string? Html);
 
     [HttpGet]
@@ -69,11 +79,35 @@ public class EventsController(IMediator mediator) : ControllerBase
         return NoContent();
     }
 
+    /// <summary>Cancels a fair that has not closed yet; the reason is required.</summary>
+    [HttpPost("{id:guid}/cancel"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    public async Task<IActionResult> Cancel(Guid id, CancelRequest r, CancellationToken ct)
+    {
+        await mediator.Send(new CancelEventCommand(id, r.Reason), ct);
+        return NoContent();
+    }
+
+    /// <summary>Archives a closed fair.</summary>
+    [HttpPost("{id:guid}/archive"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    public async Task<IActionResult> Archive(Guid id, CancellationToken ct)
+    {
+        await mediator.Send(new ArchiveEventCommand(id), ct);
+        return NoContent();
+    }
+
     /// <summary>Sets the seats for registrations (null removes the limit); it cannot go below the people already registered.</summary>
     [HttpPut("{id:guid}/capacity"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
     public async Task<IActionResult> SetCapacity(Guid id, SetCapacityRequest r, CancellationToken ct)
     {
         await mediator.Send(new SetEventCapacityCommand(id, r.Capacity), ct);
+        return NoContent();
+    }
+
+    /// <summary>Sets the dates of several stages at once; the timeline rules are checked after all of them are applied, and nothing is saved if one fails.</summary>
+    [HttpPut("{id:guid}/stages"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    public async Task<IActionResult> ScheduleStages(Guid id, ScheduleStagesRequest r, CancellationToken ct)
+    {
+        await mediator.Send(new ScheduleEventStagesCommand(id, (r.Stages ?? []).Select(s => new StageChange(s.Type, s.StartDate, s.EndDate)).ToList()), ct);
         return NoContent();
     }
 
@@ -126,6 +160,18 @@ public class EventsController(IMediator mediator) : ControllerBase
     [HttpGet("{id:guid}/report/summary"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
     public async Task<IActionResult> GetSummary(Guid id, CancellationToken ct) =>
         await mediator.Send(new GetEventSummaryQuery(id), ct) is { } summary ? Ok(summary) : NotFound();
+
+    /// <summary>The event's certificate text; the default one when the event has none of its own.</summary>
+    [HttpGet("{id:guid}/certificate-template"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    public async Task<CertificateTemplateDto> GetCertificateTemplate(Guid id, CancellationToken ct) => await mediator.Send(new GetCertificateTemplateQuery(id), ct);
+
+    /// <summary>Saves the certificate text; it may use {nombre}, {feria}, {tipo} and {fecha}, and any other placeholder is rejected.</summary>
+    [HttpPut("{id:guid}/certificate-template"), Authorize(Policy = AppClaims.SuperAdminPolicy)]
+    public async Task<IActionResult> SaveCertificateTemplate(Guid id, CertificateTemplateRequest r, CancellationToken ct)
+    {
+        await mediator.Send(new SaveCertificateTemplateCommand(id, r.Title, r.Body, r.SignerName, r.SignerRole), ct);
+        return NoContent();
+    }
 
     /// <summary>The event's report: the HTML the administrator composed.</summary>
     [HttpGet("{id:guid}/report"), Authorize(Policy = AppClaims.SuperAdminPolicy)]

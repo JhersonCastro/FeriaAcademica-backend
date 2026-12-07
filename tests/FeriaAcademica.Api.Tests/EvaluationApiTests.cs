@@ -9,13 +9,16 @@ namespace FeriaAcademica.Api.Tests;
 public class EvaluationApiTests : IAsyncLifetime
 {
     private readonly ApiFactory _api = new();
+
+    /// <summary>A timeline whose Evaluation stage (30 to 32 days after its start) is open now.</summary>
+    private static DateTime EvaluationOpenStart => DateTime.UtcNow.AddDays(-30.5);
     private Guid _eventId, _workId, _professorId, _authorId;
     private HttpClient _coordinator = default!, _attendee = default!, _author = default!, _outsider = default!;
 
     public async Task InitializeAsync()
     {
         var admin = await _api.LoginAsync(ApiFactory.AdminEmail);
-        _eventId = await _api.CreateEventAsync(await admin.MyIdAsync(), "Feria 2026", closed: true);
+        _eventId = await _api.CreateEventAsync(await admin.MyIdAsync(), "Feria 2026", closed: true, timelineStart: EvaluationOpenStart);
 
         var coordinatorId = await _api.CreateUserAsync("coordinador@feria.test", "Coordinación");
         await _api.GiveRoleAsync(_eventId, coordinatorId, EventRole.Coordinator);
@@ -313,7 +316,7 @@ public class EvaluationApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Nobody_evaluates_before_the_event_is_closed()
+    public async Task Nobody_evaluates_outside_the_evaluation_stage()
     {
         var admin = await _api.LoginAsync(ApiFactory.AdminEmail);
         var openEvent = await _api.CreateEventAsync(await admin.MyIdAsync(), "Feria abierta", closed: false);
@@ -323,7 +326,7 @@ public class EvaluationApiTests : IAsyncLifetime
 
         var response = await _attendee.PutAsJsonAsync($"/api/events/{openEvent}/evaluation/works/{work}/answers/me", new { answers = new[] { Number(Guid.NewGuid(), 1) } });
 
-        Assert.Equal("The evaluation opens when the event is closed.", await response.ProblemDetailAsync());
+        Assert.Equal("The evaluation stage is not open.", await response.ProblemDetailAsync());
         Assert.Empty((await (await _attendee.GetAsync("/api/evaluations/pending")).JsonAsync()).EnumerateArray());
     }
 

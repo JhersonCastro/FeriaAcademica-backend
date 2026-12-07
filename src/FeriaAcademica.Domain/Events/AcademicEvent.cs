@@ -25,11 +25,41 @@ public sealed class AcademicEvent : Entity
     public int? Capacity { get; private set; }   // seats for registrations; null means unlimited
     public IReadOnlyCollection<EventStage> Stages => _stages;
 
-    /// <summary>The event starts with its earliest scheduled stage; null while no stage has dates. Removed stages do not count.</summary>
-    public DateTime? StartDate => _stages.Where(s => s.Status != StageStatus.Disabled).Min(s => s.StartDate);
+    /// <summary>The days of the fair are those of its Event stage; without it, the earliest scheduled stage. Null while no stage has dates. Removed stages do not count.</summary>
+    public DateTime? StartDate => ActiveStage(StageType.Event)?.StartDate ?? _stages.Where(s => s.Status != StageStatus.Disabled).Min(s => s.StartDate);
 
-    /// <summary>The event ends with its latest scheduled stage; null while no stage has dates. Removed stages do not count.</summary>
-    public DateTime? EndDate => _stages.Where(s => s.Status != StageStatus.Disabled).Max(s => s.EndDate);
+    /// <summary>The end of the Event stage; without it, the latest scheduled stage. Null while no stage has dates. Removed stages do not count.</summary>
+    public DateTime? EndDate => ActiveStage(StageType.Event)?.EndDate ?? _stages.Where(s => s.Status != StageStatus.Disabled).Max(s => s.EndDate);
+
+    private EventStage? ActiveStage(StageType type) => _stages.FirstOrDefault(s => s.Type == type && s.Status != StageStatus.Disabled);
+
+    /// <summary>Works can be created, attached and submitted from the start of the reception stage; null when the event has none.</summary>
+    public DateTime? SubmissionOpensAt => ActiveStage(StageType.Reception)?.StartDate;
+
+    /// <summary>Published or in progress: the fair is running, so people can register, submit works, review and so on.</summary>
+    public bool IsLive => Status is EventStatus.Published or EventStatus.InProgress;
+
+    /// <summary>
+    /// The state to show: a published fair is in progress while its Event stage is open. Only Published is stored; the rest is worked out when read.
+    /// </summary>
+    public EventStatus StatusAt(DateTime now) => EffectiveStatus(Status, ActiveStage(StageType.Event)?.StartDate, ActiveStage(StageType.Event)?.EndDate, now);
+
+    public static EventStatus EffectiveStatus(EventStatus stored, DateTime? eventStart, DateTime? eventEnd, DateTime now) =>
+        stored == EventStatus.Published && eventStart is { } start && eventEnd is { } end && now >= start && now < end ? EventStatus.InProgress : stored;
+
+    /// <summary>
+    /// The attendees evaluate while the Evaluation stage is open; a fair without dates for it is evaluated once it is closed.
+    /// A fair that is not published yet or was cancelled is never evaluated.
+    /// </summary>
+    public static bool IsEvaluationOpen(EventStatus status, DateTime? evaluationStart, DateTime? evaluationEnd, DateTime now) =>
+        status is not (EventStatus.Configuration or EventStatus.Cancelled)
+        && (evaluationStart is { } start && evaluationEnd is { } end ? now >= start && now < end : status is EventStatus.Closed or EventStatus.Archived);
+
+    public bool IsEvaluationOpenAt(DateTime now) =>
+        IsEvaluationOpen(Status, ActiveStage(StageType.Evaluation)?.StartDate, ActiveStage(StageType.Evaluation)?.EndDate, now);
+
+    /// <summary>True when the Evaluation stage has dates, so it (and not the closing of the fair) decides when people evaluate.</summary>
+    public bool HasEvaluationWindow => ActiveStage(StageType.Evaluation) is { StartDate: not null, EndDate: not null };
 
     /// <summary>Works can be submitted or resubmitted until the reception stage ends; null means no deadline has been set.</summary>
     public DateTime? SubmissionDeadline =>
@@ -70,7 +100,22 @@ public sealed class AcademicEvent : Entity
             throw new DomainException($"The stages of an event in state {Status} cannot be rescheduled.");
         var stage = _stages.FirstOrDefault(s => s.Type == type) ?? AddStage(type, active: true);   // scheduling a missing or removed stage adds it back
         stage.Schedule(startDate, endDate);
-        EnsureValidTimeline();
+        EnsureValidTimeline(type);
+    }
+
+    /// <summary>
+    /// Schedules several stages at once and checks the rules only after all of them are applied, so stages that must move together
+    /// (Reception, Nomination and Admission start the same day) can change in one go. A repeated type is rejected.
+    /// </summary>
+    public void ScheduleStages(IReadOnlyList<(StageType Type, DateTime StartDate, DateTime EndDate)> changes)
+    {
+        if (Status is EventStatus.Closed or EventStatus.Archived or EventStatus.Cancelled)
+            throw new DomainException($"The stages of an event in state {Status} cannot be rescheduled.");
+        if (changes.GroupBy(c => c.Type).FirstOrDefault(g => g.Count() > 1) is { } repeated)
+            throw new DomainException($"The {repeated.Key} stage appears more than once.");
+        foreach (var (type, start, end) in changes)
+            (_stages.FirstOrDefault(s => s.Type == type) ?? AddStage(type, active: true)).Schedule(start, end);
+        EnsureValidTimeline(changes.Select(c => c.Type).ToArray());
     }
 
     /// <summary>
@@ -86,7 +131,7 @@ public sealed class AcademicEvent : Entity
         if ((startDate ?? stage.StartDate) is not { } start || (endDate ?? stage.EndDate) is not { } end)
             throw new DomainException($"The {type} stage has no dates yet: give both the start and the end.");
         stage.Schedule(start, end);
-        EnsureValidTimeline();
+        EnsureValidTimeline(type);
     }
 
     /// <summary>
@@ -102,7 +147,7 @@ public sealed class AcademicEvent : Entity
         if (Status != EventStatus.Configuration && stage.IsRequired)
             throw new DomainException("A required stage cannot be removed from a published event.");
         stage.Disable();
-        EnsureValidTimeline();
+        EnsureValidTimeline(type);
     }
 
     /// <summary>Stages overlap, so several can be open at once; these are all the ones open at <paramref name="now"/>.</summary>
@@ -116,26 +161,30 @@ public sealed class AcademicEvent : Entity
         if (stage.EndDate is { } end && now >= end) throw new DomainException("The Registration stage is over.");
     }
 
+    // Colombia is UTC-5 all year, so a fixed offset is enough to tell which day an instant falls on for the people running the fair.
+    private static DateTime LocalDay(DateTime utc) => utc.AddHours(-5).Date;
+
     // A rule is checked only when both stages are in the timeline with dates, so optional stages that are off never block anything.
-    private void EnsureValidTimeline()
+    // Only the rules that involve one of the stages that changed are checked, so a timeline that was already broken elsewhere can still be fixed one stage at a time.
+    private void EnsureValidTimeline(params StageType[] changed)
     {
         (DateTime Start, DateTime End)? Of(StageType t) =>
             _stages.FirstOrDefault(s => s.Type == t && s.Status != StageStatus.Disabled) is { StartDate: { } a, EndDate: { } b } ? (a, b) : null;
         void Rule(StageType x, StageType y, Func<(DateTime Start, DateTime End), (DateTime Start, DateTime End), bool> ok, string message)
         {
-            if (Of(x) is { } a && Of(y) is { } b && !ok(a, b)) throw new DomainException(message);
+            if ((changed.Contains(x) || changed.Contains(y)) && Of(x) is { } a && Of(y) is { } b && !ok(a, b)) throw new DomainException(message);
         }
 
         Rule(StageType.Call, StageType.Configuration, (c, f) => c.Start >= f.Start, "Call.start must not be before Configuration.start.");
         Rule(StageType.Call, StageType.Admission, (c, a) => c.End <= a.End, "Call.end must be on or before Admission.end.");
-        Rule(StageType.Nomination, StageType.Reception, (n, r) => n.Start.Date == r.Start.Date, "Nomination.start must be the same day as Reception.start.");
+        Rule(StageType.Nomination, StageType.Reception, (n, r) => LocalDay(n.Start) == LocalDay(r.Start), "Nomination.start must be the same day as Reception.start.");
         Rule(StageType.Nomination, StageType.Reception, (n, r) => n.End <= r.End, "Nomination.end must be on or before Reception.end.");
-        Rule(StageType.Admission, StageType.Reception, (a, r) => a.Start.Date == r.Start.Date, "Admission.start must be the same day as Reception.start.");
+        Rule(StageType.Admission, StageType.Reception, (a, r) => LocalDay(a.Start) == LocalDay(r.Start), "Admission.start must be the same day as Reception.start.");
         Rule(StageType.Admission, StageType.Reception, (a, r) => a.End > r.End, "Admission.end must be after Reception.end, so reviewers can read last-minute works.");
         Rule(StageType.Admission, StageType.Event, (a, e) => a.End <= e.Start, "Admission.end must be on or before Event.start.");
         Rule(StageType.Registration, StageType.Event, (r, e) => r.Start < e.Start, "Registration.start must be before Event.start.");
         Rule(StageType.Registration, StageType.Event, (r, e) => r.End <= e.End, "Registration.end must be on or before Event.end.");
-        Rule(StageType.Evaluation, StageType.Event, (v, e) => v.Start.Date == e.Start.Date, "Evaluation.start must be the same day as Event.start.");
+        Rule(StageType.Evaluation, StageType.Event, (v, e) => LocalDay(v.Start) == LocalDay(e.Start), "Evaluation.start must be the same day as Event.start.");
         Rule(StageType.Evaluation, StageType.Event, (v, e) => v.End <= e.End, "Evaluation.end must be on or before Event.end.");
         Rule(StageType.Results, StageType.Evaluation, (r, v) => r.Start >= v.End, "Results.start must be on or after Evaluation.end.");
         Rule(StageType.Publication, StageType.Results, (p, r) => p.Start >= r.End, "Publication.start must be on or after Results.end.");
@@ -177,6 +226,40 @@ public sealed class AcademicEvent : Entity
     {
         if (Status is not (EventStatus.Published or EventStatus.InProgress)) throw new DomainException($"An event in state {Status} cannot be closed.");
         Status = EventStatus.Closed;
+    }
+
+    /// <summary>Works are created, attached and submitted only while the fair is running and, if it has a Reception stage, once that stage has started.</summary>
+    public void EnsureAcceptsWorks(DateTime now)
+    {
+        if (!IsLive) throw new DomainException($"An event in state {Status} does not accept works.");
+        if (SubmissionOpensAt is { } opens && now < opens) throw new DomainException("The reception stage has not started yet.");
+    }
+
+    public void EnsureAcceptsReviews()
+    {
+        if (!IsLive) throw new DomainException($"An event in state {Status} does not accept reviews.");
+    }
+
+    public void EnsureAcceptsInvitations()
+    {
+        if (Status is not (EventStatus.Configuration or EventStatus.Published or EventStatus.InProgress))
+            throw new DomainException($"An event in state {Status} does not accept invitations.");
+    }
+
+    public void Cancel(string? reason)
+    {
+        if (Status is not (EventStatus.Configuration or EventStatus.Published or EventStatus.InProgress))
+            throw new DomainException($"An event in state {Status} cannot be cancelled.");
+        if (string.IsNullOrWhiteSpace(reason)) throw new DomainException("A cancellation reason is required.");
+        if (reason.Trim().Length > 500) throw new DomainException("The cancellation reason can have at most 500 characters.");
+        Status = EventStatus.Cancelled;
+        CancellationReason = reason.Trim();
+    }
+
+    public void Archive()
+    {
+        if (Status != EventStatus.Closed) throw new DomainException("Only a closed event can be archived.");
+        Status = EventStatus.Archived;
     }
 
     /// <summary>People can register and attendance can be taken only while the event is published or in progress.</summary>

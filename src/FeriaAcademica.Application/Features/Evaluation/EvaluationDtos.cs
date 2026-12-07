@@ -9,8 +9,8 @@ public sealed record EventEvaluationDto(
 
 public sealed record EvaluableWorkDto(Guid WorkId, string Title, string? Summary, bool Answered);
 
-/// <summary>A finished event the person attended that has questions, with the works they can evaluate.</summary>
-public sealed record PendingEvaluationDto(Guid EventId, string EventName, int QuestionsCount, IReadOnlyList<EvaluableWorkDto> Works);
+/// <summary>An event the person attended whose evaluation is open now and that has questions, with the works they can evaluate.</summary>
+public sealed record PendingEvaluationDto(Guid EventId, string EventName, int QuestionsCount, IReadOnlyList<EvaluableWorkDto> Works, DateTime? EvaluationEndsAt);
 
 public sealed record EvaluationAnswerDto(Guid QuestionId, double? Value, string? Text);
 

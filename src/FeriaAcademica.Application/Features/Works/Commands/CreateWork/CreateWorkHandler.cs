@@ -18,6 +18,8 @@ internal sealed class CreateWorkHandler(
         participation.EnsureOwnedBy(c.AuthorId);
         var academicEvent = await events.GetAsync(participation.EventId, ct) ?? throw new DomainException("Event not found.");
 
+        academicEvent.EnsureAcceptsWorks(DateTime.UtcNow);
+
         var invitation = participation.InvitationId is { } invitationId ? await invitations.GetAsync(invitationId, ct) : null;
         var reviewerId = participation.ReviewerFrom(invitation);   // the professor who invited the author
 

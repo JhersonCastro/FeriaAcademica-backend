@@ -20,7 +20,7 @@ internal static class EvaluationAccess
 
         var registration = await registrations.GetAsync(eventId, userId, ct);
         var attended = registration is not null && await attendances.GetByRegistrationAsync(registration.Id, ct) is not null;
-        EvaluationPolicy.EnsureCanAnswer(academicEvent, attended, work, author.UserId == userId);
+        EvaluationPolicy.EnsureCanAnswer(academicEvent, attended, work, author.UserId == userId, DateTime.UtcNow);
 
         var instrument = await evaluations.GetByEventAsync(eventId, ct);
         return instrument is { Criteria.Count: > 0 } ? instrument : throw new DomainException("The event has no evaluation.");

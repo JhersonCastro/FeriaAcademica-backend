@@ -106,12 +106,13 @@ public class ApiFactory : WebApplicationFactory<Program>
     });
 
     /// <summary>An event in the given state, with its institution. Published events have the required stages scheduled; one that is not published stays in configuration with only a Registration stage.</summary>
-    public Task<Guid> CreateEventAsync(Guid createdBy, string name, bool closed, bool published = true) => Arrange(async (db, _) =>
+    /// <param name="timelineStart">Where the required timeline starts: by default 10 days ago, so Reception is open now; the Event and Evaluation stages start 30 days after it.</param>
+    public Task<Guid> CreateEventAsync(Guid createdBy, string name, bool closed, bool published = true, DateTime? timelineStart = null) => Arrange(async (db, _) =>
     {
         var institution = Institution.Create("Universidad " + Guid.NewGuid().ToString("N"));
         var academicEvent = AcademicEvent.Create(institution.Id, name, createdBy);
         academicEvent.AddStage(StageType.Registration, active: true);
-        if (published) academicEvent.WithRequiredStages(DateTime.UtcNow.AddDays(-1)).Publish();
+        if (published) academicEvent.WithRequiredStages(timelineStart ?? DateTime.UtcNow.AddDays(-10)).Publish();
         if (closed) academicEvent.Close();
         db.AddRange(institution, academicEvent);
         await db.SaveChangesAsync();

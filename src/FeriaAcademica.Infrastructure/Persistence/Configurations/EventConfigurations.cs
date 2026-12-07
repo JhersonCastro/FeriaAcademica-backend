@@ -84,6 +84,20 @@ internal sealed class ParticipationConfiguration : IEntityTypeConfiguration<Part
     }
 }
 
+internal sealed class CertificateTemplateConfiguration : IEntityTypeConfiguration<CertificateTemplate>
+{
+    public void Configure(EntityTypeBuilder<CertificateTemplate> b)
+    {
+        b.ToTable("CertificateTemplates");
+        b.Property(x => x.Title).IsRequired().HasMaxLength(100);
+        b.Property(x => x.Body).IsRequired().HasMaxLength(1000);
+        b.Property(x => x.SignerName).HasMaxLength(100);
+        b.Property(x => x.SignerRole).HasMaxLength(100);
+        b.HasOne<AcademicEvent>().WithMany().HasForeignKey(x => x.EventId);
+        b.HasIndex(x => x.EventId).IsUnique();   // one template per event
+    }
+}
+
 internal sealed class EventReportConfiguration : IEntityTypeConfiguration<EventReport>
 {
     public void Configure(EntityTypeBuilder<EventReport> b)

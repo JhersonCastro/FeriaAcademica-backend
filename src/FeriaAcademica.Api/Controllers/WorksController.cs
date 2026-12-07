@@ -9,6 +9,7 @@ using FeriaAcademica.Application.Features.Works.Queries.DownloadWorkFile;
 using FeriaAcademica.Application.Features.Works.Queries.GetWork;
 using FeriaAcademica.Application.Features.Works.Queries.ListMyWorks;
 using FeriaAcademica.Domain.Works;
+using System.Text.Json.Serialization;
 using Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -22,7 +23,7 @@ public class WorksController(IMediator mediator) : ControllerBase
     /// <summary>The reviewer is not sent: it is the professor who invited the author (see <c>GET /api/events/{id}/participations/me</c>).</summary>
     public sealed record CreateWorkRequest(Guid ParticipationId, string Title, string? Summary);
     /// <summary>Send a <c>LinkUrl</c>, or a <c>FileUrl</c> with the original <c>FileName</c> and <c>FileSizeBytes</c>.</summary>
-    public sealed record AddArtifactRequest(ArtifactType Type, string? LinkUrl, string? FileUrl, string? FileName, long? FileSizeBytes);
+    public sealed record AddArtifactRequest([property: JsonConverter(typeof(JsonStringEnumConverter))] ArtifactType Type, string? LinkUrl, string? FileUrl, string? FileName, long? FileSizeBytes);
 
     private Guid UserId => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 

@@ -12,6 +12,14 @@ var config = builder.Configuration;
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
+// Open sign-up is limited per client address so it cannot be used to create accounts in bulk.
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy(FeriaAcademica.Api.Controllers.AuthController.RegisterRateLimit, ctx => System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromHours(1) }));
+});
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(config);
 
@@ -64,6 +72,7 @@ await app.Services.SeedSuperAdminAsync(config);
 
 app.UseHttpsRedirection();
 app.UseCors();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
