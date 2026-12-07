@@ -77,6 +77,7 @@ public static class DependencyInjection
         s.AddScoped<INotificationRepository, NotificationRepository>();
         s.AddScoped<INotificationReadModel, NotificationReadModel>();
         s.AddScoped<IEventReportRepository, EventReportRepository>();
+        s.AddScoped<ICertificateTemplateRepository, CertificateTemplateRepository>();
         s.AddScoped<IEventReportReadModel, EventReportReadModel>();
         s.AddScoped<ICertificateRepository, CertificateRepository>();
         s.AddScoped<ICertificateReadModel, CertificateReadModel>();

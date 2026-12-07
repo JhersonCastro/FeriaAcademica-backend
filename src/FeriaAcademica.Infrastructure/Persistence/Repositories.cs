@@ -43,23 +43,36 @@ internal sealed class AcademicEventRepository(AppDbContext db) : IAcademicEventR
 
 internal sealed class EventReadModel(AppDbContext db) : IEventReadModel
 {
-    public async Task<IReadOnlyList<EventDto>> ListAsync(CancellationToken ct) =>
-        await db.Events.AsNoTracking()
+    public async Task<IReadOnlyList<EventDto>> ListAsync(CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var rows = await db.Events.AsNoTracking()
             .Select(e => new
             {
                 e.Id, e.InstitutionId, e.Name, e.Status, e.Capacity,
-                // The dates of the fair are those of its timeline: the earliest start and the latest end among the stages that are not removed.
-                StartDate = db.EventStages.Where(s => s.EventId == e.Id && s.Status != StageStatus.Disabled).Min(s => s.StartDate),
-                EndDate = db.EventStages.Where(s => s.EventId == e.Id && s.Status != StageStatus.Disabled).Max(s => s.EndDate),
+                e.CancellationReason,
+                // The dates of the fair are those of its Event stage; without one, the earliest start and the latest end among the stages that are not removed.
+                EventStart = db.EventStages.Where(s => s.EventId == e.Id && s.Type == StageType.Event && s.Status != StageStatus.Disabled).Select(s => s.StartDate).FirstOrDefault(),
+                EventEnd = db.EventStages.Where(s => s.EventId == e.Id && s.Type == StageType.Event && s.Status != StageStatus.Disabled).Select(s => s.EndDate).FirstOrDefault(),
+                FirstStart = db.EventStages.Where(s => s.EventId == e.Id && s.Status != StageStatus.Disabled).Min(s => s.StartDate),
+                LastEnd = db.EventStages.Where(s => s.EventId == e.Id && s.Status != StageStatus.Disabled).Max(s => s.EndDate),
+                SubmissionOpensAt = db.EventStages
+                    .Where(s => s.EventId == e.Id && s.Type == StageType.Reception && s.Status != StageStatus.Disabled)
+                    .Select(s => s.StartDate).FirstOrDefault(),
                 Registered = db.Registrations.Count(r => r.EventId == e.Id && r.Status == RegistrationStatus.Registered),
                 SubmissionDeadline = db.EventStages
                     .Where(s => s.EventId == e.Id && s.Type == StageType.Reception && s.Status != StageStatus.Disabled)
                     .Select(s => s.EndDate).FirstOrDefault(),
             })
-            .OrderBy(e => e.StartDate).ThenBy(e => e.Name)
-            .Select(e => new EventDto(e.Id, e.InstitutionId, e.Name, e.Status.ToString(), e.StartDate, e.EndDate,
-                e.Capacity, e.Registered, e.Capacity == null ? null : Math.Max(0, e.Capacity.Value - e.Registered), e.SubmissionDeadline))
             .ToListAsync(ct);
+
+        return rows.Select(e => new { Row = e, StartDate = e.EventStart ?? e.FirstStart, EndDate = e.EventEnd ?? e.LastEnd })
+            .OrderBy(e => e.StartDate).ThenBy(e => e.Row.Name)
+            .Select(x => new EventDto(x.Row.Id, x.Row.InstitutionId, x.Row.Name, AcademicEvent.EffectiveStatus(x.Row.Status, x.Row.EventStart, x.Row.EventEnd, now).ToString(),
+                x.StartDate, x.EndDate, x.Row.Capacity, x.Row.Registered,
+                x.Row.Capacity == null ? null : Math.Max(0, x.Row.Capacity.Value - x.Row.Registered), x.Row.SubmissionDeadline, x.Row.SubmissionOpensAt, x.Row.CancellationReason))
+            .ToList();
+    }
 }
 
 internal sealed class InstitutionRepository(AppDbContext db) : IInstitutionRepository
@@ -261,6 +274,21 @@ internal sealed class WorkRepository(AppDbContext db) : IWorkRepository
     public async Task AddAsync(Work work, CancellationToken ct) => await db.Works.AddAsync(work, ct);
 }
 
+/// <summary>Where each submitted work stands in its professor's queue: 1 is the oldest one waiting, by the date the current attempt was queued.</summary>
+internal static class QueuePositions
+{
+    public static async Task<Dictionary<Guid, int>> ListAsync(AppDbContext db, IReadOnlyCollection<Guid> professorIds, CancellationToken ct)
+    {
+        var queued = await db.Works.AsNoTracking()
+            .Where(w => w.Status == WorkStatus.Submitted && professorIds.Contains(w.ProfessorId))
+            .Select(w => new { w.Id, w.ProfessorId, EnqueuedAt = w.ReviewQueue.Where(q => q.Attempt == w.CurrentAttempt).Select(q => (DateTime?)q.EnqueuedAt).FirstOrDefault() })
+            .ToListAsync(ct);
+        return queued.GroupBy(x => x.ProfessorId)
+            .SelectMany(g => g.OrderBy(x => x.EnqueuedAt).ThenBy(x => x.Id).Select((x, i) => (x.Id, Position: i + 1)))
+            .ToDictionary(x => x.Id, x => x.Position);
+    }
+}
+
 internal sealed class WorkReadModel(AppDbContext db) : IWorkReadModel
 {
     public async Task<WorkDto?> GetAsync(Guid id, Guid authorId, CancellationToken ct)
@@ -278,6 +306,9 @@ internal sealed class WorkReadModel(AppDbContext db) : IWorkReadModel
                         .Where(s => s.EventId == e.Id && s.Type == StageType.Reception && s.Status != StageStatus.Disabled)
                         .Select(s => s.EndDate).FirstOrDefault(),
                     x.Closure, x.ClosureReason, x.ClosedAt,
+                    EventStatus = e.Status,
+                    EventStart = db.EventStages.Where(s => s.EventId == e.Id && s.Type == StageType.Event && s.Status != StageStatus.Disabled).Select(s => s.StartDate).FirstOrDefault(),
+                    EventEnd = db.EventStages.Where(s => s.EventId == e.Id && s.Type == StageType.Event && s.Status != StageStatus.Disabled).Select(s => s.EndDate).FirstOrDefault(),
                     Artifacts = x.Artifacts.OrderBy(a => a.Attempt).ThenBy(a => a.Type).ThenBy(a => a.Version)
                         .Select(a => new { a.Id, a.Type, a.Version, a.Attempt, a.FileUrl, a.LinkUrl, a.UploadedAt, a.IsFinal, a.FileName, a.SizeBytes }).ToList(),
                     Reviews = x.ReviewQueue.Where(q => q.Result != null).OrderBy(q => q.Attempt)
@@ -288,7 +319,9 @@ internal sealed class WorkReadModel(AppDbContext db) : IWorkReadModel
         return w is null ? null : new WorkDto(w.Id, w.ParticipationId, w.EventId, w.EventName, w.ProfessorId, w.Title, w.Summary, w.Status.ToString(),
             w.CurrentAttempt, w.RejectionCount, w.MaxRejections, w.SubmittedAt, w.SubmissionDeadline, w.Closure?.ToString(), w.ClosureReason, w.ClosedAt,
             w.Artifacts.Select(a => new WorkArtifactDto(a.Id, a.Type.ToString(), a.Version, a.Attempt, a.FileUrl, a.LinkUrl, a.UploadedAt, a.IsFinal, a.FileName, a.SizeBytes)).ToList(),
-            w.Reviews.Select(r => new WorkReviewDto(r.Attempt, r.Result!.Value.ToString(), r.Observations, r.ResolvedAt)).ToList());
+            w.Reviews.Select(r => new WorkReviewDto(r.Attempt, r.Result!.Value.ToString(), r.Observations, r.ResolvedAt)).ToList(),
+            AcademicEvent.EffectiveStatus(w.EventStatus, w.EventStart, w.EventEnd, DateTime.UtcNow).ToString(),
+            (await QueuePositions.ListAsync(db, [w.ProfessorId], ct)).GetValueOrDefault(w.Id) is var position and > 0 ? position : null);
     }
 }
 
@@ -303,7 +336,7 @@ internal sealed class MyWorkReadModel(AppDbContext db) : IMyWorkReadModel
                 where p.UserId == authorId
                 select new
                 {
-                    w.Id, EventId = e.Id, EventName = e.Name, w.Title, w.Status, w.CurrentAttempt, w.RejectionCount, w.MaxRejections, w.SubmittedAt,
+                    w.Id, w.ProfessorId, EventId = e.Id, EventName = e.Name, w.Title, w.Status, w.CurrentAttempt, w.RejectionCount, w.MaxRejections, w.SubmittedAt,
                     SubmissionDeadline = db.EventStages
                         .Where(s => s.EventId == e.Id && s.Type == StageType.Reception && s.Status != StageStatus.Disabled)
                         .Select(s => s.EndDate).FirstOrDefault(),
@@ -312,9 +345,11 @@ internal sealed class MyWorkReadModel(AppDbContext db) : IMyWorkReadModel
                 })
             .ToListAsync(ct);
 
+        var positions = await QueuePositions.ListAsync(db, rows.Where(r => r.Status == WorkStatus.Submitted).Select(r => r.ProfessorId).Distinct().ToList(), ct);
         return rows.OrderBy(r => r.EventName).ThenBy(r => r.Title)
             .Select(r => new MyWorkDto(r.Id, r.EventId, r.EventName, r.Title, r.Status.ToString(), r.CurrentAttempt, r.RejectionCount, r.MaxRejections,
-                r.SubmittedAt, r.SubmissionDeadline, r.LastReview?.Result?.ToString(), r.LastReview?.Observations))
+                r.SubmittedAt, r.SubmissionDeadline, r.LastReview?.Result?.ToString(), r.LastReview?.Observations,
+                positions.TryGetValue(r.Id, out var position) ? position : null))
             .ToList();
     }
 }
@@ -341,7 +376,7 @@ internal sealed class AssignedWorkReadModel(AppDbContext db) : IAssignedWorkRead
                 where w.ProfessorId == reviewerId && statuses.Contains(w.Status)
                 select new
                 {
-                    w.Id, EventId = e.Id, EventName = e.Name, w.Title, w.Summary, w.Status, w.CurrentAttempt, w.RejectionCount, w.MaxRejections, w.SubmittedAt,
+                    w.Id, EventId = e.Id, EventName = e.Name, EventStatus = e.Status, w.Title, w.Summary, w.Status, w.CurrentAttempt, w.RejectionCount, w.MaxRejections, w.SubmittedAt,
                     EnqueuedAt = w.ReviewQueue.Where(q => q.Attempt == w.CurrentAttempt).Select(q => (DateTime?)q.EnqueuedAt).FirstOrDefault(),
                     DecidedAt = w.ReviewQueue.Where(q => q.ResolvedAt != null).OrderByDescending(q => q.Attempt).Select(q => q.ResolvedAt).FirstOrDefault(),
                     Artifacts = w.Artifacts.Select(a => new ArtifactDto(a.Id, a.Type.ToString(), a.Version, a.Attempt, a.FileUrl, a.LinkUrl, a.UploadedAt, a.FileName, a.SizeBytes, a.IsFinal)).ToList(),
@@ -350,14 +385,23 @@ internal sealed class AssignedWorkReadModel(AppDbContext db) : IAssignedWorkRead
 
         var now = DateTime.UtcNow;
         var eventIds = rows.Select(r => r.EventId).Distinct().ToList();
-        var deadlines = await db.EventStages.AsNoTracking()
-            .Where(s => eventIds.Contains(s.EventId) && s.Type == StageType.Reception && s.Status != StageStatus.Disabled)
-            .ToDictionaryAsync(s => s.EventId, s => s.EndDate, ct);
-        return rows.Select(r => (
-            new AssignedWorkDto(r.Id, r.EventId, r.EventName, r.Title, r.Summary, r.Status.ToString(),
-                r.CurrentAttempt, r.RejectionCount, r.MaxRejections, r.EnqueuedAt, Work.CanSendBack(now, deadlines.GetValueOrDefault(r.EventId)),
-                r.Artifacts.Where(a => a.Attempt == r.CurrentAttempt || a.IsFinal).OrderBy(a => a.Type).ThenBy(a => a.Version).ToList()),
-            r.DecidedAt, r.SubmittedAt)).ToList();
+        var stages = await db.EventStages.AsNoTracking()
+            .Where(s => eventIds.Contains(s.EventId) && (s.Type == StageType.Reception || s.Type == StageType.Event) && s.Status != StageStatus.Disabled)
+            .ToListAsync(ct);
+        var positions = await QueuePositions.ListAsync(db, [reviewerId], ct);
+        return rows.Select(r =>
+        {
+            var deadline = stages.FirstOrDefault(s => s.EventId == r.EventId && s.Type == StageType.Reception)?.EndDate;
+            var eventStage = stages.FirstOrDefault(s => s.EventId == r.EventId && s.Type == StageType.Event);
+            var status = AcademicEvent.EffectiveStatus(r.EventStatus, eventStage?.StartDate, eventStage?.EndDate, now);
+            return (
+                new AssignedWorkDto(r.Id, r.EventId, r.EventName, r.Title, r.Summary, r.Status.ToString(),
+                    r.CurrentAttempt, r.RejectionCount, r.MaxRejections, r.EnqueuedAt,
+                    Work.CanSendBack(now, deadline, status is EventStatus.Published or EventStatus.InProgress),
+                    r.Artifacts.Where(a => a.Attempt == r.CurrentAttempt || a.IsFinal).OrderBy(a => a.Type).ThenBy(a => a.Version).ToList(),
+                    status.ToString(), positions.TryGetValue(r.Id, out var position) ? position : null),
+                r.DecidedAt, r.SubmittedAt);
+        }).ToList();
     }
 }
 
@@ -414,6 +458,8 @@ internal sealed class EventProfessorReadModel(AppDbContext db) : IEventProfessor
 internal sealed class NotificationRepository(AppDbContext db) : INotificationRepository
 {
     public Task<Notification?> GetAsync(Guid id, CancellationToken ct) => db.Notifications.FirstOrDefaultAsync(n => n.Id == id, ct);
+    public async Task<IReadOnlyList<Notification>> ListUnreadAsync(Guid userId, CancellationToken ct) =>
+        await db.Notifications.Where(n => n.UserId == userId && !n.IsRead).ToListAsync(ct);
     public async Task AddAsync(Notification notification, CancellationToken ct) => await db.Notifications.AddAsync(notification, ct);
 }
 
@@ -430,6 +476,12 @@ internal sealed class EventReportRepository(AppDbContext db) : IEventReportRepos
 {
     public Task<EventReport?> GetByEventAsync(Guid eventId, CancellationToken ct) => db.EventReports.FirstOrDefaultAsync(r => r.EventId == eventId, ct);
     public async Task AddAsync(EventReport report, CancellationToken ct) => await db.EventReports.AddAsync(report, ct);
+}
+
+internal sealed class CertificateTemplateRepository(AppDbContext db) : ICertificateTemplateRepository
+{
+    public Task<CertificateTemplate?> GetByEventAsync(Guid eventId, CancellationToken ct) => db.CertificateTemplates.FirstOrDefaultAsync(t => t.EventId == eventId, ct);
+    public async Task AddAsync(CertificateTemplate template, CancellationToken ct) => await db.CertificateTemplates.AddAsync(template, ct);
 }
 
 internal sealed class EventReportReadModel(AppDbContext db) : IEventReportReadModel
@@ -568,14 +620,21 @@ internal sealed class EvaluationReadModel(AppDbContext db) : IEvaluationReadMode
 
     public async Task<IReadOnlyList<PendingEvaluationDto>> ListPendingAsync(Guid userId, CancellationToken ct)
     {
-        // Finished events the person attended and that have questions.
-        var events = await (
+        // Events the person attended, that have questions and whose evaluation is open right now.
+        var now = DateTime.UtcNow;
+        var candidates = await (
                 from r in db.Registrations.AsNoTracking()
                 join e in db.Events on r.EventId equals e.Id
-                where r.UserId == userId && (e.Status == EventStatus.Closed || e.Status == EventStatus.Archived)
-                    && db.Attendances.Any(a => a.RegistrationId == r.Id)
-                select new { e.Id, e.Name, Questions = db.Criteria.Count(c => db.Instruments.Any(i => i.Id == c.InstrumentId && i.EventId == e.Id && i.IsCurrent)) })
+                where r.UserId == userId && db.Attendances.Any(a => a.RegistrationId == r.Id)
+                select new
+                {
+                    e.Id, e.Name, e.Status,
+                    EvaluationStart = db.EventStages.Where(s => s.EventId == e.Id && s.Type == StageType.Evaluation && s.Status != StageStatus.Disabled).Select(s => s.StartDate).FirstOrDefault(),
+                    EvaluationEnd = db.EventStages.Where(s => s.EventId == e.Id && s.Type == StageType.Evaluation && s.Status != StageStatus.Disabled).Select(s => s.EndDate).FirstOrDefault(),
+                    Questions = db.Criteria.Count(c => db.Instruments.Any(i => i.Id == c.InstrumentId && i.EventId == e.Id && i.IsCurrent)),
+                })
             .ToListAsync(ct);
+        var events = candidates.Where(e => AcademicEvent.IsEvaluationOpen(e.Status, e.EvaluationStart, e.EvaluationEnd, now)).ToList();
 
         var result = new List<PendingEvaluationDto>();
         foreach (var e in events.Where(e => e.Questions > 0).OrderBy(e => e.Name))
@@ -587,7 +646,7 @@ internal sealed class EvaluationReadModel(AppDbContext db) : IEvaluationReadMode
                     orderby w.Title
                     select new EvaluableWorkDto(w.Id, w.Title, w.Summary, db.Responses.Any(r => r.WorkId == w.Id && r.EvaluatorId == userId)))
                 .ToListAsync(ct);
-            result.Add(new PendingEvaluationDto(e.Id, e.Name, e.Questions, works));
+            result.Add(new PendingEvaluationDto(e.Id, e.Name, e.Questions, works, e.EvaluationStart is not null ? e.EvaluationEnd : null));
         }
         return result;
     }

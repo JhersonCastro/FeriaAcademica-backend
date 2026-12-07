@@ -11,7 +11,7 @@ namespace FeriaAcademica.Application.Features.Certificates.Commands.DownloadCert
 
 internal sealed class DownloadCertificateHandler(
     IAcademicEventRepository events, IRegistrationRepository registrations, IAttendanceRepository attendances, IWorkRepository works,
-    IRoleAssignmentRepository roles, ICertificateRepository certificates, IUserAccounts users, IPdfRenderer pdf, IUnitOfWork uow)
+    IRoleAssignmentRepository roles, ICertificateRepository certificates, ICertificateTemplateRepository templates, IUserAccounts users, IPdfRenderer pdf, IUnitOfWork uow)
     : ICommandHandler<DownloadCertificateCommand, PdfFile>
 {
     public async ValueTask<PdfFile> Handle(DownloadCertificateCommand c, CancellationToken ct)
@@ -34,8 +34,21 @@ internal sealed class DownloadCertificateHandler(
 
         var holder = await users.FindAsync(c.UserId, ct) ?? throw new DomainException("User not found.");
         var recognized = eventRoles.Where(CertificateEligibility.RecognizedRoles.Contains).ToList();
-        var content = pdf.RenderCertificate(new CertificateDocument(holder.FullName, academicEvent.Name, c.Type, work?.Title, certificate.Code, certificate.IssuedAt, recognized));
+        var layout = await templates.GetByEventAsync(c.EventId, ct) is { } template
+            ? FillTemplate(template, holder.FullName, academicEvent.Name, c.Type, certificate.IssuedAt) : null;
+        var content = pdf.RenderCertificate(new CertificateDocument(holder.FullName, academicEvent.Name, c.Type, work?.Title, certificate.Code, certificate.IssuedAt, recognized, layout));
         return new PdfFile($"certificado-{FileNames.Slug(academicEvent.Name)}-{certificate.Code}.pdf", content);
+    }
+
+    public static CertificateLayout FillTemplate(CertificateTemplate template, string holder, string eventName, CertificateType type, DateTime issuedAt)
+    {
+        var values = new Dictionary<string, string>
+        {
+            ["nombre"] = holder, ["feria"] = eventName, ["fecha"] = issuedAt.ToString("yyyy-MM-dd"),
+            ["tipo"] = type switch { CertificateType.Attendance => "asistencia", CertificateType.Participation => "participación", _ => "reconocimiento" },
+        };
+        string? Fill(string? text) => text is null ? null : CertificateTemplate.Fill(text, values);
+        return new CertificateLayout(Fill(template.Title)!, Fill(template.Body)!, Fill(template.SignerName), Fill(template.SignerRole));
     }
 
     private static string NewCode() => "FA-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(6));

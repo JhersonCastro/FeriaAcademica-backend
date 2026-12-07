@@ -18,6 +18,8 @@ internal sealed class UploadArtifactFileHandler(
         participation.EnsureOwnedBy(c.ActorId);
         var academicEvent = await events.GetAsync(participation.EventId, ct) ?? throw new DomainException("Event not found.");
 
+        academicEvent.EnsureAcceptsWorks(DateTime.UtcNow);
+
         var fileId = Guid.NewGuid();
         var artifact = work.AddFile(c.Type, WorkFileLocation.Url(work.Id, fileId), c.FileName, c.SizeBytes, DateTime.UtcNow,
             academicEvent.SubmissionDeadline);   // validates before anything is stored

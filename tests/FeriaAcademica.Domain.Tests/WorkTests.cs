@@ -34,6 +34,7 @@ public class WorkTests
     {
         work.SendBack(Professor, "Needs a clearer objective.", T0.AddMinutes(3));
         if (work.Status != WorkStatus.Draft) return;
+        work.AddArtifact(ArtifactType.Document, "https://files.test/fix.pdf", null, T0.AddMinutes(3.5));   // each attempt needs files of its own
         work.Submit(Author, T0.AddMinutes(4));
         work.StartReview(Professor, T0.AddMinutes(5));
     }

@@ -17,6 +17,7 @@ internal sealed class SendInvitationHandler(
         if (!Enum.TryParse<EventRole>(c.Role, ignoreCase: true, out var role)) throw new DomainException($"Unknown role '{c.Role}'.");
         var academicEvent = await events.GetAsync(c.EventId, ct) ?? throw new DomainException("Event not found.");
 
+        academicEvent.EnsureAcceptsInvitations();
         var senderRoles = await roles.GetRolesAsync(c.SenderId, academicEvent.Id, ct);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var invitation = Invitation.Send(academicEvent.Id, email, role, c.SenderId, senderRoles, token, DateTime.UtcNow);

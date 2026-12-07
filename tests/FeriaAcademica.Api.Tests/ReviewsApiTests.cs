@@ -54,6 +54,13 @@ public class ReviewsApiTests : IAsyncLifetime
         return workId;
     }
 
+    /// <summary>The author attaches a link to the current attempt (a sent-back work starts it empty) and submits again.</summary>
+    private async Task ResubmitAsync(Guid workId)
+    {
+        (await _participant.PostAsJsonAsync($"/api/works/{workId}/artifacts", new { type = "Document", linkUrl = "https://files.test/correccion.pdf" })).EnsureSuccessStatusCode();
+        (await _participant.PostAsync($"/api/works/{workId}/submit", null)).EnsureSuccessStatusCode();
+    }
+
     private static Task<HttpResponseMessage> StartAsync(HttpClient client, Guid workId) => client.PostAsync($"/api/reviews/{workId}/start", null);
 
     private static Task<HttpResponseMessage> DecideAsync(HttpClient client, Guid workId, string decision, string? feedback = null) =>
@@ -369,7 +376,7 @@ public class ReviewsApiTests : IAsyncLifetime
         Assert.Equal(2, draft.GetProperty("currentAttempt").GetInt32());
 
         // Second attempt: the author submits it again and it goes back to the professor's queue.
-        (await _participant.PostAsync($"/api/works/{workId}/submit", null)).EnsureSuccessStatusCode();
+        await ResubmitAsync(workId);
         Assert.Equal(2, Assert.Single(await AssignedAsync(_professor)).GetProperty("currentAttempt").GetInt32());
         (await StartAsync(_professor, workId)).EnsureSuccessStatusCode();
         (await DecideAsync(_professor, workId, "SendBack", "Segunda corrección")).EnsureSuccessStatusCode();
@@ -394,7 +401,7 @@ public class ReviewsApiTests : IAsyncLifetime
         var workId = await CreateWorkInReviewAsync(maxRejections: 3);
         (await DecideAsync(_professor, workId, "SendBack", "Corrige")).EnsureSuccessStatusCode();
 
-        (await _participant.PostAsync($"/api/works/{workId}/submit", null)).EnsureSuccessStatusCode();
+        await ResubmitAsync(workId);
 
         var notices = (await NotificationsAsync(_professor)).Where(n => n.GetProperty("type").GetString() == "WorkSubmitted").ToArray();
         Assert.Single(notices);   // the helper submits straight in the database; only the corrected version goes through the API
@@ -420,7 +427,7 @@ public class ReviewsApiTests : IAsyncLifetime
     {
         var workId = await CreateWorkInReviewAsync();
         (await DecideAsync(_professor, workId, "SendBack", "Corrige la metodología")).EnsureSuccessStatusCode();
-        (await _participant.PostAsync($"/api/works/{workId}/submit", null)).EnsureSuccessStatusCode();
+        await ResubmitAsync(workId);
         (await StartAsync(_professor, workId)).EnsureSuccessStatusCode();
         (await DecideAsync(_professor, workId, "Approved")).EnsureSuccessStatusCode();
         return await NotificationsAsync(_participant);

@@ -23,6 +23,7 @@ internal sealed class AddArtifactHandler(IWorkRepository works, IParticipationRe
         var academicEvent = await events.GetAsync(participation.EventId, ct) ?? throw new DomainException("Event not found.");
 
         var now = DateTime.UtcNow;
+        academicEvent.EnsureAcceptsWorks(now);
         var artifact = isLink
             ? work.AddArtifact(c.Type, null, c.LinkUrl!.Trim(), now, academicEvent.SubmissionDeadline)
             : work.AddFile(c.Type, c.FileUrl!.Trim(), c.FileName!, c.FileSizeBytes!.Value, now, academicEvent.SubmissionDeadline);

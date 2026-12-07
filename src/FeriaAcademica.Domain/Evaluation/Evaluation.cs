@@ -193,10 +193,11 @@ public static class EvaluationPolicy
         throw new DomainException("Only the super admin or a coordinator or teacher of the event can manage its evaluation.");
     }
 
-    /// <summary>Only people who attended can evaluate, once the event has finished, the works of others that reached the fair.</summary>
-    public static void EnsureCanAnswer(AcademicEvent academicEvent, bool attended, Work work, bool isOwnWork)
+    /// <summary>Only people who attended can evaluate, while the Evaluation stage is open (or, without dates for it, once the event is closed), the works of others that reached the fair.</summary>
+    public static void EnsureCanAnswer(AcademicEvent academicEvent, bool attended, Work work, bool isOwnWork, DateTime now)
     {
-        if (!academicEvent.IsFinished) throw new DomainException("The evaluation opens when the event is closed.");
+        if (!academicEvent.IsEvaluationOpenAt(now))
+            throw new DomainException(academicEvent.HasEvaluationWindow ? "The evaluation stage is not open." : "The evaluation opens when the event is closed.");
         if (!attended) throw new DomainException("Only people who attended the event can evaluate its works.");
         if (isOwnWork) throw new DomainException("You cannot evaluate your own work.");
         if (!work.IsEvaluable) throw new DomainException("This work cannot be evaluated.");

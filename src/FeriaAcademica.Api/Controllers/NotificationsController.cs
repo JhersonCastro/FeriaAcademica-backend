@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using FeriaAcademica.Application.Features.Notifications.Commands.MarkAllNotificationsAsRead;
 using FeriaAcademica.Application.Features.Notifications.Commands.MarkNotificationAsRead;
 using FeriaAcademica.Application.Features.Notifications.Queries.ListMyNotifications;
 using FeriaAcademica.Api.Realtime;
@@ -27,6 +28,14 @@ public class NotificationsController(IMediator mediator) : ControllerBase
     {
         using var subscription = hub.SubscribeToUser(UserId);
         await SseResponse.WriteAsync(HttpContext, subscription, hub.HeartbeatInterval);
+    }
+
+    /// <summary>Marks every unread notification of the signed-in user as read; 204 even when there were none.</summary>
+    [HttpPost("read-all")]
+    public async Task<IActionResult> MarkAllAsRead(CancellationToken ct)
+    {
+        await mediator.Send(new MarkAllNotificationsAsReadCommand(UserId), ct);
+        return NoContent();
     }
 
     [HttpPost("{id:guid}/read")]

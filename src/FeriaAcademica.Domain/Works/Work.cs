@@ -99,7 +99,7 @@ public sealed class Work : Entity
     {
         if (Status != WorkStatus.Draft) throw new DomainException("Only a draft can be submitted.");
         EnsureBeforeDeadline(now, deadline);
-        if (_artifacts.Count == 0) throw new DomainException("A work needs at least one artifact to be submitted.");
+        if (!_artifacts.Any(a => a.Attempt == CurrentAttempt && !a.IsFinal)) throw new DomainException("A work needs at least one artifact to be submitted.");
 
         var item = CurrentQueueItem();
         if (item is null) _reviewQueue.Add(new ReviewQueueItem(Id, CurrentAttempt, now));
@@ -162,8 +162,8 @@ public sealed class Work : Entity
         MoveTo(WorkStatus.Admitted, reviewerId, now, observations);
     }
 
-    /// <summary>True while the author could still correct the work: the reception stage has not ended.</summary>
-    public static bool CanSendBack(DateTime now, DateTime? deadline) => deadline is null || now <= deadline;
+    /// <summary>True while the author could still correct the work: the fair is running and the reception stage has not ended.</summary>
+    public static bool CanSendBack(DateTime now, DateTime? deadline, bool eventIsLive = true) => eventIsLive && (deadline is null || now <= deadline);
 
     public void SendBack(Guid reviewerId, string observations, DateTime now, DateTime? deadline = null)
     {
