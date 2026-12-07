@@ -199,7 +199,7 @@ Cada evento puede definir una lista de preguntas (hasta 20, de 300 caracteres) q
 | --- | --- | --- |
 | `GET /api/events/{id}/evaluation` | Coordinador o profesor del evento | Preguntas del evento (lista vacía si no hay), si se pueden editar y cuántas evaluaciones hay. |
 | `PUT /api/events/{id}/evaluation` | Coordinador o profesor del evento | Reemplazar la lista completa; el orden del arreglo es el orden de las preguntas (`id: null` = pregunta nueva). |
-| `GET /api/evaluations/pending` | Con sesión | Eventos cerrados a los que asistió la persona, con preguntas y los trabajos que puede evaluar (`answered`). |
+| `GET /api/evaluations/pending` | Con sesión | Eventos con la evaluación abierta (o cerrados, si no tienen fechas de evaluación) a los que asistió la persona, con preguntas y los trabajos que puede evaluar (`answered`). |
 | `GET` · `PUT /api/events/{id}/evaluation/works/{workId}/answers/me` | Quien asistió | Ver o guardar las respuestas propias sobre un trabajo. No se puede evaluar el trabajo propio. |
 
 ## Seguridad (HU-080)

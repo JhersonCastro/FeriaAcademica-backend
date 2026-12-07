@@ -11,7 +11,7 @@ internal sealed class AssignEventRoleHandler(IAcademicEventRepository events, IU
 {
     public async ValueTask<Unit> Handle(AssignEventRoleCommand c, CancellationToken ct)
     {
-        if (!Enum.TryParse<EventRole>(c.Role, ignoreCase: true, out var role)) throw new DomainException($"Unknown role '{c.Role}'.");
+        var role = RoleAssignment.ParseRole(c.Role);
         var academicEvent = await events.GetAsync(c.EventId, ct) ?? throw new DomainException("Event not found.");
         var user = await accounts.FindAsync(c.UserId, ct) ?? throw new DomainException("User not found.");
 

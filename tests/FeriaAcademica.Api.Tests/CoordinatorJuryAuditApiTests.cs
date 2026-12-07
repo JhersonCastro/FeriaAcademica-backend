@@ -100,6 +100,67 @@ public class CoordinatorJuryAuditApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_reviewer_of_a_work_does_not_score_it()
+    {
+        var eventId = await _factory.CreateEventAsync(_adminId, "Feria", closed: false, timelineStart: DateTime.UtcNow.AddDays(-31));
+        var author = await _factory.CreateUserAsync("autor@feria.test", "Autora");
+        var teacher = await _factory.CreateUserAsync("profe@feria.test");
+        var workId = await _factory.CreateApprovedWorkAsync(eventId, author, teacher);
+        await _factory.GiveRoleAsync(eventId, teacher, EventRole.Jury);
+        var client = await _factory.LoginAsync("profe@feria.test");
+        var url = $"/api/events/{eventId}/jury/works";
+
+        Assert.True((await (await client.GetAsync(url)).JsonAsync()).GetProperty("works")[0].GetProperty("isReviewer").GetBoolean());
+        var response = await client.PutAsJsonAsync($"{url}/{workId}/score", new { score = 8 });
+        Assert.Equal("You cannot score a work you reviewed.", await response.ProblemDetailAsync());
+    }
+
+    [Fact]
+    public async Task The_end_of_the_admission_stage_stops_reviews_and_registration_waits_for_its_start()
+    {
+        // 31 days ago: Admission is already over.
+        var late = await _factory.CreateEventAsync(_adminId, "Feria", closed: false, timelineStart: DateTime.UtcNow.AddDays(-31));
+        var teacher = await _factory.CreateUserAsync("profe@feria.test");
+        var workId = await _factory.CreateApprovedWorkAsync(late, await _factory.CreateUserAsync("autor@feria.test"), teacher);
+        var client = await _factory.LoginAsync("profe@feria.test");
+        var review = await client.PostAsync($"/api/reviews/{workId}/start", null);
+        Assert.Equal("The admission stage is over.", await review.ProblemDetailAsync());
+
+        var early = await _factory.CreateEventAsync(_adminId, "Otra", closed: false);
+        await _factory.Arrange(async (db, _) =>
+        {
+            var stage = await db.EventStages.SingleAsync(s => s.EventId == early && s.Type == StageType.Registration);
+            db.Entry(stage).Property(s => s.StartDate).CurrentValue = DateTime.UtcNow.AddDays(1);
+            db.Entry(stage).Property(s => s.EndDate).CurrentValue = DateTime.UtcNow.AddDays(2);
+            return await db.SaveChangesAsync();
+        });
+        var registration = await client.PostAsync($"/api/events/{early}/registrations", null);
+        Assert.Equal("The Registration stage has not started yet.", await registration.ProblemDetailAsync());
+    }
+
+    [Fact]
+    public async Task A_cancelled_fair_takes_neither_invitations_nor_final_versions()
+    {
+        var eventId = await _factory.CreateEventAsync(_adminId, "Feria", closed: false);
+        var author = await _factory.CreateUserAsync("autor@feria.test", "Autora");
+        var workId = await _factory.CreateApprovedWorkAsync(eventId, author, _adminId);
+        await _factory.Arrange(async (db, _) =>
+        {
+            db.Add(Invitation.Create(eventId, "nuevo@feria.test", EventRole.Attendee, InvitationOrigin.Invitation, _adminId, "token-de-prueba", DateTime.UtcNow.AddDays(1)));
+            (await db.Events.FindAsync(eventId))!.Cancel("Cancelled for the test.");
+            return await db.SaveChangesAsync();
+        });
+
+        var accept = await _factory.NewClient().PostAsJsonAsync("/api/invitations/token-de-prueba/accept", new { fullName = "Nueva", password = "NoImporta123!" });
+        Assert.Equal("An event in state Cancelled does not accept invitations.", await accept.ProblemDetailAsync());
+        Assert.False(await _factory.Arrange((db, _) => db.Users.AnyAsync(u => u.Email == "nuevo@feria.test")));
+
+        var file = new MultipartFormDataContent { { new ByteArrayContent("%PDF-1.4"u8.ToArray()), "file", "final.pdf" } };
+        var final = await (await _factory.LoginAsync("autor@feria.test")).PostAsync($"/api/works/{workId}/final-version", file);
+        Assert.Equal("An event in state Cancelled does not accept the final version.", await final.ProblemDetailAsync());
+    }
+
+    [Fact]
     public async Task The_audit_log_records_sign_ins_and_rejected_writes_without_sensitive_data()
     {
         await _admin.PostAsJsonAsync("/api/invitations/secret-token-123/accept", new { fullName = "X", password = "NoImporta123!" });

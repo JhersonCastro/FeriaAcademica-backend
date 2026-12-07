@@ -731,13 +731,13 @@ internal sealed class JuryReadModel(AppDbContext db) : IJuryReadModel
                 orderby w.Title
                 select new
                 {
-                    w.Id, w.Title, w.Summary, w.CurrentAttempt, AuthorId = p.UserId, u.FullName,
+                    w.Id, w.Title, w.Summary, w.CurrentAttempt, w.ProfessorId, AuthorId = p.UserId, u.FullName,
                     MyScore = db.JuryScores.Where(s => s.WorkId == w.Id && s.JuryId == juryId).Select(s => (int?)s.Score).FirstOrDefault(),
                     Artifacts = w.Artifacts.Select(a => new ArtifactDto(a.Id, a.Type.ToString(), a.Version, a.Attempt, a.FileUrl, a.LinkUrl, a.UploadedAt, a.FileName, a.SizeBytes, a.IsFinal)).ToList(),
                 })
             .ToListAsync(ct);
 
-        return rows.Select(r => new JuryWorkDto(r.Id, r.Title, r.Summary, r.FullName, r.AuthorId == juryId, r.MyScore,
+        return rows.Select(r => new JuryWorkDto(r.Id, r.Title, r.Summary, r.FullName, r.AuthorId == juryId, r.ProfessorId == juryId, r.MyScore,
             r.Artifacts.Where(a => a.Attempt == r.CurrentAttempt || a.IsFinal).OrderBy(a => a.Type).ThenBy(a => a.Version).ToList())).ToList();
     }
 }

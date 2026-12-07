@@ -31,11 +31,12 @@ public sealed class JuryScore : Entity
         At = now;
     }
 
-    public static void EnsureCanScore(AcademicEvent academicEvent, IReadOnlyCollection<EventRole> eventRoles, Work work, bool isOwnWork, DateTime now)
+    public static void EnsureCanScore(AcademicEvent academicEvent, IReadOnlyCollection<EventRole> eventRoles, Work work, bool isOwnWork, bool isReviewer, DateTime now)
     {
         if (!eventRoles.Contains(EventRole.Jury)) throw new DomainException("Only a jury member of the event can score its works.");
         if (!academicEvent.IsEvaluationOpenAt(now)) throw new DomainException("The evaluation stage is not open.");
         if (isOwnWork) throw new DomainException("You cannot evaluate your own work.");
+        if (isReviewer) throw new DomainException("You cannot score a work you reviewed.");
         if (!work.IsEvaluable) throw new DomainException("This work cannot be evaluated.");
     }
 }

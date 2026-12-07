@@ -17,7 +17,7 @@ internal sealed class ListUsersHandler(IUserListReadModel users) : IQueryHandler
         var superAdminsOnly = string.Equals(q.Role, SuperAdminRole, StringComparison.OrdinalIgnoreCase);
         EventRole? role = null;
         if (!superAdminsOnly && !string.IsNullOrWhiteSpace(q.Role))
-            role = Enum.TryParse<EventRole>(q.Role, ignoreCase: true, out var parsed) ? parsed : throw new DomainException($"Unknown role '{q.Role}'.");
+            role = RoleAssignment.ParseRole(q.Role);
 
         UserStatus? status = null;
         if (!string.IsNullOrWhiteSpace(q.Status))

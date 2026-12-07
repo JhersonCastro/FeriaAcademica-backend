@@ -20,6 +20,12 @@ public sealed class RoleAssignment : Entity
     public static RoleAssignment Create(Guid userId, Guid eventId, EventRole role) =>
         new() { UserId = userId, EventId = eventId, Role = role };
 
+    /// <summary>Roles are sent by name: a number, even one that matches a role, is rejected.</summary>
+    public static EventRole ParseRole(string? value) =>
+        Enum.TryParse<EventRole>(value, ignoreCase: true, out var role) && Enum.IsDefined(role) && !int.TryParse(value, out _)
+            ? role
+            : throw new DomainException($"Unknown role '{value}'.");
+
     /// <summary>Roles belong to an event, not to the user: the same person can hold several roles, but each one only once per event.</summary>
     public static RoleAssignment Assign(Guid userId, Guid eventId, EventRole role, IReadOnlyCollection<EventRole> currentRoles)
     {
