@@ -91,7 +91,7 @@ public sealed class AcademicEvent : Entity
 
     /// <summary>
     /// Takes a stage out of the timeline (it is disabled, not deleted). Without the Reception stage there is no submission deadline.
-    /// A published event keeps at least one active stage.
+    /// Once the event is published its required stages cannot be removed.
     /// </summary>
     public void RemoveStage(StageType type)
     {
@@ -99,8 +99,8 @@ public sealed class AcademicEvent : Entity
             throw new DomainException($"The stages of an event in state {Status} cannot be changed.");
         var stage = _stages.FirstOrDefault(s => s.Type == type && s.Status != StageStatus.Disabled)
             ?? throw new DomainException($"The event has no {type} stage in its timeline.");
-        if (Status != EventStatus.Configuration && _stages.Count(s => s.Status != StageStatus.Disabled) == 1)
-            throw new DomainException("A published event must keep at least one active stage.");
+        if (Status != EventStatus.Configuration && stage.IsRequired)
+            throw new DomainException("A required stage cannot be removed from a published event.");
         stage.Disable();
         EnsureValidTimeline();
     }
@@ -163,7 +163,12 @@ public sealed class AcademicEvent : Entity
     public void Publish()
     {
         if (Status != EventStatus.Configuration) throw new DomainException($"An event in state {Status} cannot be published.");
-        if (_stages.All(s => s.Status == StageStatus.Disabled)) throw new DomainException("At least one stage must be active.");
+        var missing = Enum.GetValues<StageType>()
+            .Where(t => EventStage.IsRequiredType(t)
+                && !_stages.Any(s => s.Type == t && s.Status != StageStatus.Disabled && s.StartDate is not null && s.EndDate is not null))
+            .ToList();
+        if (missing.Count > 0)
+            throw new DomainException($"The event cannot be published without its required stages: {string.Join(", ", missing)}.");
         Status = EventStatus.Published;
     }
 

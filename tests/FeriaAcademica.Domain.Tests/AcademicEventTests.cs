@@ -97,17 +97,66 @@ public class AcademicEventTests
     }
 
     [Fact]
-    public void A_published_event_keeps_at_least_one_active_stage()
+    public void A_published_event_cannot_lose_a_required_stage_but_can_lose_an_optional_one()
     {
         var academicEvent = NewEvent();
         academicEvent.ScheduleStage(StageType.Call, T0, T0.AddDays(3));
-        academicEvent.ScheduleStage(StageType.Reception, T0, T0.AddDays(10));
-        academicEvent.Publish();
+        academicEvent.WithRequiredStages(T0).Publish();
 
         academicEvent.RemoveStage(StageType.Call);
         var ex = Assert.Throws<DomainException>(() => academicEvent.RemoveStage(StageType.Reception));
 
-        Assert.Contains("at least one active stage", ex.Message);
+        Assert.Equal("A required stage cannot be removed from a published event.", ex.Message);
+    }
+
+    [Fact]
+    public void An_event_in_configuration_can_remove_a_required_stage()
+    {
+        var academicEvent = NewEvent().WithRequiredStages(T0);
+
+        academicEvent.RemoveStage(StageType.Reception);
+
+        Assert.DoesNotContain(academicEvent.Stages, s => s.Type == StageType.Reception && s.Status != StageStatus.Disabled);
+    }
+
+    [Fact]
+    public void An_event_cannot_be_published_without_its_required_stages()
+    {
+        var academicEvent = NewEvent();
+        academicEvent.ScheduleStage(StageType.Configuration, T0, T0.AddDays(10));
+
+        var ex = Assert.Throws<DomainException>(() => academicEvent.Publish());
+
+        Assert.Equal("The event cannot be published without its required stages: Reception, Admission, Event, Evaluation, Results, Publication.", ex.Message);
+        Assert.Equal(EventStatus.Configuration, academicEvent.Status);
+    }
+
+    [Fact]
+    public void An_event_with_every_required_stage_can_be_published_without_the_optional_ones()
+    {
+        var academicEvent = NewEvent().WithRequiredStages(T0);
+
+        academicEvent.Publish();
+
+        Assert.Equal(EventStatus.Published, academicEvent.Status);
+    }
+
+    [Fact]
+    public void A_required_stage_that_is_removed_or_has_no_dates_counts_as_missing()
+    {
+        var removed = NewEvent().WithRequiredStages(T0);
+        removed.RemoveStage(StageType.Reception);
+        Assert.EndsWith("required stages: Reception.", Assert.Throws<DomainException>(() => removed.Publish()).Message);
+
+        var undated = NewEvent();
+        undated.AddStage(StageType.Reception, active: true);
+        undated.ScheduleStage(StageType.Configuration, T0, T0.AddDays(60));
+        undated.ScheduleStage(StageType.Admission, T0.AddDays(5), T0.AddDays(23));
+        undated.ScheduleStage(StageType.Event, T0.AddDays(30), T0.AddDays(32));
+        undated.ScheduleStage(StageType.Evaluation, T0.AddDays(30), T0.AddDays(32));
+        undated.ScheduleStage(StageType.Results, T0.AddDays(32), T0.AddDays(34));
+        undated.ScheduleStage(StageType.Publication, T0.AddDays(34), T0.AddDays(35));
+        Assert.EndsWith("required stages: Reception.", Assert.Throws<DomainException>(() => undated.Publish()).Message);
     }
 
     [Fact]
@@ -126,8 +175,7 @@ public class AcademicEventTests
     {
         var academicEvent = NewEvent();
         academicEvent.ScheduleStage(StageType.Call, T0, T0.AddDays(3));
-        academicEvent.ScheduleStage(StageType.Reception, T0, T0.AddDays(10));
-        academicEvent.Publish();
+        academicEvent.WithRequiredStages(T0).Publish();
         academicEvent.Close();
 
         Assert.Throws<DomainException>(() => academicEvent.RemoveStage(StageType.Call));

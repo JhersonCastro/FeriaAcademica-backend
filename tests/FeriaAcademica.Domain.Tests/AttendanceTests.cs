@@ -19,7 +19,7 @@ public class AttendanceTests
         var academicEvent = AcademicEvent.Create(Guid.NewGuid(), "Feria 2026", Guid.NewGuid());
         academicEvent.AddStage(StageType.Registration, active: true);
         if (target == EventStatus.Configuration) return academicEvent;
-        academicEvent.Publish();
+        academicEvent.WithRequiredStages(T0).Publish();
         return academicEvent;
     }
 

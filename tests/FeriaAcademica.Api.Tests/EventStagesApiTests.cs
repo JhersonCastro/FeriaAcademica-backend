@@ -15,7 +15,7 @@ public class EventStagesApiTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _admin = await _api.LoginAsync(ApiFactory.AdminEmail);
-        _eventId = await _api.CreateEventAsync(await _admin.MyIdAsync(), "Feria 2026", closed: false);   // published, with a Registration stage
+        _eventId = await _api.CreateEventAsync(await _admin.MyIdAsync(), "Feria 2026", closed: false, published: false);   // in configuration, with a Registration stage
     }
 
     public async Task DisposeAsync() => await _api.DisposeAsync();
@@ -85,13 +85,25 @@ public class EventStagesApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_last_active_stage_of_a_published_event_cannot_be_removed()
+    public async Task A_published_event_cannot_lose_a_required_stage_but_can_lose_an_optional_one()
     {
-        var response = await _admin.DeleteAsync($"{Stages}/Registration");
+        var published = await _api.CreateEventAsync(await _admin.MyIdAsync(), "Feria publicada", closed: false);
+
+        var required = await _admin.DeleteAsync($"/api/events/{published}/stages/Reception");
+        var optional = await _admin.DeleteAsync($"/api/events/{published}/stages/Registration");
+
+        Assert.Equal(HttpStatusCode.BadRequest, required.StatusCode);
+        Assert.Contains("A required stage cannot be removed from a published event.", await required.ProblemDetailAsync());
+        Assert.Equal(HttpStatusCode.NoContent, optional.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_fair_cannot_be_published_without_its_required_stages()
+    {
+        var response = await _admin.PostAsync($"/api/events/{_eventId}/publish", null);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("at least one active stage", await response.ProblemDetailAsync());
-        Assert.Single(await ListAsync());
+        Assert.Contains("The event cannot be published without its required stages: Configuration, Reception, Admission, Event, Evaluation, Results, Publication.", await response.ProblemDetailAsync());
     }
 
     [Fact]
@@ -168,7 +180,7 @@ public class EventStagesApiTests : IAsyncLifetime
     [Fact]
     public async Task The_fairs_are_listed_by_their_start_date()
     {
-        var later = await _api.CreateEventAsync(await _admin.MyIdAsync(), "Aaa: starts later", closed: false);
+        var later = await _api.CreateEventAsync(await _admin.MyIdAsync(), "Aaa: starts later", closed: false, published: false);
         await Schedule(StageType.Reception, "2026-11-01T00:00:00Z", "2026-11-20T23:59:00Z");
         await _admin.PutAsJsonAsync($"/api/events/{later}/stages/{StageType.Reception}", new { startDate = "2026-12-01T00:00:00Z", endDate = "2026-12-20T23:59:00Z" });
 
